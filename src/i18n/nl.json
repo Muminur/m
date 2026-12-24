@@ -275,5 +275,9 @@
     "loading": "Laden...",
     "error": "Fout",
     "success": "Geslaagd"
+  },
+  "player": {
+    "audio_unavailable": "Het audiobestand kan niet worden geladen. Mogelijk is het verplaatst of verwijderd, of is het niet leesbaar.",
+    "waveform_unavailable": "Voor dit bestand kan geen golfvorm worden getekend. Afspelen werkt nog wel."
   }
 }

@@ -275,5 +275,9 @@
     "loading": "Loading...",
     "error": "Error",
     "success": "Success"
+  },
+  "player": {
+    "audio_unavailable": "The audio file could not be loaded. It may have been moved or deleted, or it cannot be read.",
+    "waveform_unavailable": "The waveform cannot be drawn for this file. Playback still works."
   }
 }

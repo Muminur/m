@@ -425,6 +425,7 @@ export function TranscriptDetail() {
       {current?.transcript.audioPath && (
         <Waveform
           ref={waveformRef}
+          transcriptId={id}
           audioUrl={current.transcript.audioPath}
           onTimeUpdate={setCurrentTimeMs}
         />

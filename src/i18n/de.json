@@ -275,5 +275,9 @@
     "loading": "Laden...",
     "error": "Fehler",
     "success": "Erfolg"
+  },
+  "player": {
+    "audio_unavailable": "Die Audiodatei konnte nicht geladen werden. Möglicherweise wurde sie verschoben oder gelöscht, oder sie ist nicht lesbar.",
+    "waveform_unavailable": "Für diese Datei kann keine Wellenform gezeichnet werden. Die Wiedergabe funktioniert weiterhin."
   }
 }
