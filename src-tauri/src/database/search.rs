@@ -10,10 +10,24 @@ pub struct SearchResult {
     pub match_count: i64,
 }
 
+/// Turn what the user typed into an FTS5 query that finds all of its words.
+/// Every term is quoted, so punctuation and words such as AND are plain text.
+/// The last term may be unfinished and matches as a prefix. `None` when there
+/// is nothing to search for.
+fn fts_query(input: &str) -> Option<String> {
+    // Control characters separate terms too: FTS5 would stop reading at a NUL.
+    let terms: Vec<String> = input
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|term| !term.is_empty())
+        .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
+        .collect();
+    (!terms.is_empty()).then(|| format!("{}*", terms.join(" ")))
+}
+
 pub fn search(conn: &Connection, query: &str, limit: u32) -> Result<Vec<SearchResult>, AppError> {
-    if limit == 0 {
+    let Some(query) = fts_query(query).filter(|_| limit > 0) else {
         return Ok(Vec::new());
-    }
+    };
 
     let mut stmt = conn.prepare(
         "SELECT s.transcript_id, t.title, snippet(transcripts_fts, 0, '<mark>', '</mark>', '...', 32) as excerpt
@@ -126,5 +140,81 @@ mod tests {
         let conn = test_db();
         let results = search(&conn, "nonexistent", 10).unwrap();
         assert!(results.is_empty());
+    }
+
+    /// Titles of the matching transcripts, sorted. Panics on a search error.
+    fn matches(conn: &Connection, query: &str) -> Vec<String> {
+        let mut titles: Vec<String> = search(conn, query, 10)
+            .unwrap_or_else(|error| panic!("{query:?} failed: {error}"))
+            .into_iter()
+            .map(|result| result.title)
+            .collect();
+        titles.sort();
+        titles
+    }
+
+    fn add(conn: &Connection, title: &str, text: &str) {
+        let id = transcripts::insert(
+            conn,
+            &transcripts::NewTranscript {
+                title: title.into(),
+                duration_ms: None,
+                language: None,
+                model_id: None,
+                source_type: None,
+                source_url: None,
+                audio_path: None,
+            },
+        )
+        .unwrap();
+        let segment = SegmentResult {
+            index: 0,
+            start_ms: 0,
+            end_ms: 1000,
+            text: text.into(),
+            confidence: 0.9,
+        };
+        segments::insert_batch(conn, &id, &[segment]).unwrap();
+    }
+
+    #[test]
+    fn search_handles_punctuation() {
+        let conn = test_db();
+        add(&conn, "code", "we don't use C++ at version 3.5");
+        add(
+            &conn,
+            "meeting",
+            "the foo-bar follow-up, and an unterminated quote",
+        );
+
+        for (query, expected) in [
+            ("c++", vec!["code"]),
+            ("don't", vec!["code"]),
+            ("3.5", vec!["code"]),
+            ("\"unterminated", vec!["meeting"]),
+            ("foo-bar", vec!["meeting"]),
+            ("AND", vec!["meeting"]),
+            ("foo - bar", vec!["meeting"]),
+            ("use NOT", vec![]),
+            ("text:foo", vec![]),
+        ] {
+            assert_eq!(matches(&conn, query), expected, "{query:?}");
+        }
+        for query in [
+            "", "  ", "*", "\"", "\"\"", "(", "^", "-", "NEAR(", "\0", "a\0b",
+        ] {
+            matches(&conn, query);
+        }
+        assert!(matches(&conn, "").is_empty());
+        assert!(matches(&conn, " \t").is_empty());
+    }
+
+    #[test]
+    fn only_the_last_term_is_a_prefix() {
+        let conn = test_db();
+        add(&conn, "notes", "weekly meeting notes");
+        assert_eq!(matches(&conn, "meet"), ["notes"]);
+        assert_eq!(matches(&conn, "weekly meet"), ["notes"]);
+        assert!(matches(&conn, "week meeting").is_empty());
     }
 }
