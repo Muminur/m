@@ -59,7 +59,7 @@ pub fn export_docx(
             end_ms: seg.end_ms,
             start_time: format_timestamp(seg.start_ms),
             end_time: format_timestamp(seg.end_ms),
-            speaker: seg.speaker_id.clone().unwrap_or_else(|| "Speaker".into()),
+            speaker: xml_escape(seg.speaker_id.as_deref().unwrap_or("Speaker")),
             text: xml_escape(&seg.text),
         })
         .collect();
@@ -136,12 +136,22 @@ fn zip_err(e: impl std::fmt::Display) -> AppError {
     }
 }
 
+/// `s` as XML text. Every string that reaches the document goes through here.
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
+    // XML 1.0 cannot hold most control characters, not even as a reference.
+    s.replace(|c: char| !is_xml_char(c), " ")
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
+}
+
+fn is_xml_char(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\r' | '\u{20}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
+    )
 }
 
 fn format_timestamp(ms: i64) -> String {
@@ -250,6 +260,118 @@ mod tests {
         assert!(result.is_ok());
         let bytes = result.unwrap();
         assert_eq!(&bytes[0..2], b"PK");
+    }
+
+    fn document_xml(bytes: Vec<u8>) -> String {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut document = archive.by_name("word/document.xml").unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut document, &mut xml).unwrap();
+        xml
+    }
+
+    fn unescape(text: &str) -> String {
+        let mut parts = text.split('&');
+        let mut plain = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            let (name, tail) = part.split_once(';').expect("a bare &");
+            plain.push(match name {
+                "amp" => '&',
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                _ => panic!("unknown entity &{name};"),
+            });
+            plain.push_str(tail);
+        }
+        plain
+    }
+
+    /// The text of every `w:t` element, as a reader sees it. Panics if the XML
+    /// is not well formed, as far as a document of this shape can go wrong.
+    fn text_runs(xml: &str) -> Vec<String> {
+        assert!(
+            xml.chars().all(|c| matches!(
+                c,
+                '\t' | '\n' | '\r' | '\u{20}'..='\u{FFFD}' | '\u{10000}'..
+            )),
+            "a character XML cannot hold"
+        );
+        let mut open = Vec::new();
+        let mut runs = Vec::new();
+        let mut rest = xml;
+        while !rest.is_empty() {
+            if let Some(after) = rest.strip_prefix('<') {
+                let (tag, after) = after.split_once('>').expect("an unfinished tag");
+                assert!(!tag.contains('<'), "a < inside <{tag}>");
+                if let Some(name) = tag.strip_prefix('/') {
+                    assert_eq!(open.pop(), Some(name), "wrong closing tag");
+                } else if !tag.starts_with('?') && !tag.ends_with('/') {
+                    open.push(tag.split_whitespace().next().expect("a tag name"));
+                }
+                rest = after;
+            } else {
+                let (text, after) = rest.split_at(rest.find('<').unwrap_or(rest.len()));
+                let text = unescape(text);
+                if open.last() == Some(&"w:t") {
+                    runs.push(text);
+                }
+                rest = after;
+            }
+        }
+        assert!(open.is_empty(), "never closed: {open:?}");
+        runs
+    }
+
+    #[test]
+    fn docx_shows_a_speaker_name_with_markup_characters_literally() {
+        let mut segments = sample_segments();
+        segments[0].speaker_id = Some("R&D <team>".into());
+
+        let xml = document_xml(export_docx("Test", &segments, 1000, "en").unwrap());
+
+        let runs = text_runs(&xml);
+        assert!(runs.contains(&"R&D <team>".to_string()), "{runs:?}");
+    }
+
+    #[test]
+    fn docx_escapes_every_text_field() {
+        let hostile = "a & <b> \"c\" 'd' &amp; </w:t>";
+        let mut segments = sample_segments();
+        segments.truncate(1);
+        segments[0].speaker_id = Some(hostile.into());
+        segments[0].text = hostile.into();
+
+        let xml = document_xml(export_docx(hostile, &segments, 1000, hostile).unwrap());
+
+        // Title, details line, timestamp, speaker and text.
+        let runs = text_runs(&xml);
+        assert_eq!(runs.len(), 5, "{runs:?}");
+        assert_eq!(runs[0], hostile);
+        assert!(
+            runs[1].starts_with(&format!("Language: {hostile}  |")),
+            "{runs:?}"
+        );
+        assert_eq!(runs[3], hostile);
+        assert_eq!(runs[4], hostile);
+    }
+
+    #[test]
+    fn docx_replaces_characters_that_xml_cannot_hold() {
+        // Control characters and the two non-characters XML 1.0 forbids.
+        let noisy = "a\u{0}b\u{1}c\u{B}d\u{C}e\u{1F}f\u{FFFE}g\u{FFFF}h";
+        let mut segments = sample_segments();
+        segments.truncate(1);
+        segments[0].speaker_id = Some(noisy.into());
+        segments[0].text = noisy.into();
+
+        let xml = document_xml(export_docx(noisy, &segments, 1000, "en").unwrap());
+
+        let runs = text_runs(&xml);
+        assert_eq!(runs[0], "a b c d e f g h");
+        assert_eq!(runs[3], "a b c d e f g h");
+        assert_eq!(runs[4], "a b c d e f g h");
     }
 
     #[test]
