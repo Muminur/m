@@ -369,8 +369,19 @@ pub fn run() {
             // Tray
             commands::tray::set_tray_state,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| match event {
+            // Setup has completed.
+            tauri::RunEvent::Ready => audio::recording::recover_interrupted_recordings(app),
+            // Tray quit and restarts raise both events. Quitting from the macOS
+            // menu or with Cmd+Q raises only `Exit`.
+            tauri::RunEvent::ExitRequested { .. } => audio::recording::finalize_before_exit(app),
+            tauri::RunEvent::Exit => {
+                audio::recording::finalize_before_exit(app);
+            }
+            _ => {}
+        });
 }
 
 #[cfg(test)]

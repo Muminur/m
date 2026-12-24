@@ -18,6 +18,65 @@ pub struct RecordingRow {
     pub created_at: i64,
 }
 
+/// A finished recording together with its placeholder transcript.
+#[derive(Debug, Clone)]
+pub struct NewRecording {
+    pub id: String,
+    pub source: String,
+    pub transcript_source_type: String,
+    pub title: String,
+    pub device_id: Option<String>,
+    pub audio_path: String,
+    pub system_audio_path: Option<String>,
+    pub duration_ms: i64,
+    pub sample_rate: i64,
+    pub channels: i64,
+}
+
+/// Store a recording and the empty transcript it will be transcribed into, in
+/// one transaction. Returns the transcript id.
+pub fn insert_with_transcript(
+    conn: &mut Connection,
+    new: &NewRecording,
+) -> Result<String, AppError> {
+    let tx = conn.transaction().map_err(|error| AppError::StorageError {
+        code: StorageErrorCode::DatabaseError,
+        message: format!("Failed to begin recording save: {error}"),
+    })?;
+
+    insert(
+        &tx,
+        &new.id,
+        &new.source,
+        new.device_id.as_deref(),
+        None,
+        &new.audio_path,
+        new.system_audio_path.as_deref(),
+        new.duration_ms,
+        new.sample_rate,
+        new.channels,
+    )?;
+    let transcript_id = super::transcripts::insert(
+        &tx,
+        &super::transcripts::NewTranscript {
+            title: new.title.clone(),
+            duration_ms: Some(new.duration_ms),
+            language: None,
+            model_id: None,
+            source_type: Some(new.transcript_source_type.clone()),
+            source_url: None,
+            audio_path: Some(new.audio_path.clone()),
+        },
+    )?;
+    link_transcript(&tx, &new.id, &transcript_id)?;
+
+    tx.commit().map_err(|error| AppError::StorageError {
+        code: StorageErrorCode::DatabaseError,
+        message: format!("Failed to commit recording save: {error}"),
+    })?;
+    Ok(transcript_id)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn insert(
     conn: &Connection,
@@ -272,6 +331,31 @@ mod tests {
         link_transcript(&conn, &rec_id, &tid).unwrap();
         let rec = get_by_id(&conn, &rec_id).unwrap().unwrap();
         assert_eq!(rec.transcript_id.as_deref(), Some(tid.as_str()));
+    }
+
+    #[test]
+    fn insert_with_transcript_stores_both_rows_or_none() {
+        let mut conn = test_db();
+        let mut new = NewRecording {
+            id: "rec-1".into(),
+            source: "both".into(),
+            transcript_source_type: "meeting".into(),
+            title: "Recording".into(),
+            device_id: None,
+            audio_path: "/tmp/a_mic.wav".into(),
+            system_audio_path: Some("/tmp/a_system.wav".into()),
+            duration_ms: 1000,
+            sample_rate: 16000,
+            channels: 1,
+        };
+        let transcript_id = insert_with_transcript(&mut conn, &new).unwrap();
+        let row = get_by_id(&conn, "rec-1").unwrap().unwrap();
+        assert_eq!(row.transcript_id, Some(transcript_id));
+
+        new.id = "rec-2".into();
+        new.transcript_source_type = "not a source".into();
+        assert!(insert_with_transcript(&mut conn, &new).is_err());
+        assert!(get_by_id(&conn, "rec-2").unwrap().is_none());
     }
 
     #[test]

@@ -33,6 +33,9 @@ pub struct TrayMenuItems {
 pub struct TrayHandle {
     pub tray_id: tauri::tray::TrayIconId,
     pub items: TrayMenuItems,
+    /// State the tray should show; the main thread applies the latest one.
+    pub desired: Mutex<TrayState>,
+    /// State the tray shows.
     pub current: Mutex<TrayState>,
 }
 
@@ -84,6 +87,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
             resume,
             stop,
         },
+        desired: Mutex::new(TrayState::Idle),
         current: Mutex::new(TrayState::Idle),
     });
 
@@ -112,6 +116,9 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
             return;
         }
         "tray.quit" => {
+            // Saved here as well as on the exit events, because `exit` ends
+            // the process without them when the event loop cannot be reached.
+            crate::audio::recording::finalize_before_exit(app);
             app.exit(0);
             return;
         }
@@ -175,12 +182,7 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
                         }
                     }
                     Err(e) => {
-                        let stale_stop = matches!(
-                            &e,
-                            crate::error::AppError::AudioError { message, .. }
-                                if message == "Not recording"
-                        );
-                        if stale_stop {
+                        if crate::audio::recording::is_stale_stop(&e) {
                             tracing::debug!(
                                 error = ?e,
                                 "ignored stale tray stop after recording became idle"
@@ -209,12 +211,31 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// Swap the icon and toggle menu item enabled flags based on the new state.
+/// Show the new state in the tray.
+///
+/// Never waits for the main thread, where tray and menu changes are made: that
+/// thread may itself be waiting for a recording to be saved during exit.
 pub fn update_tray_state(app: &AppHandle, state: TrayState) {
     let Some(handle) = app.try_state::<TrayHandle>() else {
         tracing::warn!("update_tray_state called before setup_tray");
         return;
     };
+    *handle.desired.lock().expect("tray state mutex poisoned") = state;
+
+    let target = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || apply_tray_state(&target)) {
+        tracing::error!(error = ?e, "failed to schedule tray update");
+    }
+}
+
+/// Swap the icon and toggle menu item enabled flags. Main thread only.
+fn apply_tray_state(app: &AppHandle) {
+    let Some(handle) = app.try_state::<TrayHandle>() else {
+        return;
+    };
+    // Read here rather than captured by the caller, so that an update that was
+    // queued earlier cannot overwrite a newer state.
+    let state = *handle.desired.lock().expect("tray state mutex poisoned");
 
     let mut current = handle.current.lock().expect("tray state mutex poisoned");
     if *current == state {
