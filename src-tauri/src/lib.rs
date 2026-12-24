@@ -380,6 +380,14 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 audio::recording::finalize_before_exit(app);
             }
+            // The Dock icon was clicked. Visible windows do not matter: the
+            // floating recorder may be the only one.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                if let Some(window) = app.get_webview_window("main") {
+                    activate_window(&window);
+                }
+            }
             _ => {}
         });
 }
