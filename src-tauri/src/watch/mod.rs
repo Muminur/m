@@ -5,6 +5,7 @@ use crate::error::{AppError, StorageErrorCode};
 use crate::settings::WatchFolderConfig;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use tauri::{AppHandle, Emitter, Manager};
@@ -20,9 +21,14 @@ pub struct WatchFolderEvent {
     pub status: String,
 }
 
+/// Hands a detected, finished file (folder, file) on to the app.
+type Publisher = Arc<dyn Fn(&str, &Path) + Send + Sync>;
+
 pub struct WatchFolderManager {
     watchers: Mutex<HashMap<String, RecommendedWatcher>>,
-    app_handle: Mutex<Option<AppHandle>>,
+    /// Set by `init`. Holding this instead of the `AppHandle` keeps the folder
+    /// registration free of the app runtime, so that tests can run it.
+    publisher: Mutex<Option<Publisher>>,
 }
 
 impl Default for WatchFolderManager {
@@ -35,12 +41,20 @@ impl WatchFolderManager {
     pub fn new() -> Self {
         Self {
             watchers: Mutex::new(HashMap::new()),
-            app_handle: Mutex::new(None),
+            publisher: Mutex::new(None),
         }
     }
 
     pub async fn init(&self, app: AppHandle, configs: &[WatchFolderConfig]) {
-        *self.app_handle.lock().await = Some(app);
+        let publisher: Publisher =
+            Arc::new(move |folder: &str, path: &Path| publish_detected_file(&app, folder, path));
+        *self.publisher.lock().await = Some(publisher);
+        self.watch_configured(configs).await;
+    }
+
+    /// Watch every enabled folder. One that cannot be watched is logged and
+    /// does not stop the others.
+    async fn watch_configured(&self, configs: &[WatchFolderConfig]) {
         for config in configs {
             if config.enabled {
                 if let Err(e) = self.add_folder(&config.path).await {
@@ -52,14 +66,9 @@ impl WatchFolderManager {
 
     pub async fn add_folder(&self, folder_path: &str) -> Result<(), AppError> {
         let path = PathBuf::from(folder_path);
-        if !path.exists() {
-            return Err(AppError::StorageError {
-                code: StorageErrorCode::IoError,
-                message: format!("Watch folder does not exist: {}", folder_path),
-            });
-        }
+        check_watchable(&path)?;
 
-        let app_handle = self.app_handle.lock().await.clone();
+        let publisher = self.publisher.lock().await.clone();
         let folder_str = folder_path.to_string();
         let pending_paths = Arc::new(StdMutex::new(HashSet::<PathBuf>::new()));
 
@@ -82,14 +91,14 @@ impl WatchFolderManager {
 
                             tracing::info!("Watch folder detected new audio file: {:?}", path);
 
-                            if let Some(ref app) = app_handle {
-                                let app = app.clone();
+                            if let Some(ref publish) = publisher {
+                                let publish = Arc::clone(publish);
                                 let folder = folder_str.clone();
                                 let detected_path = path.clone();
                                 let pending_paths = Arc::clone(&pending_paths);
                                 tauri::async_runtime::spawn(async move {
                                     match handler::wait_until_file_stable(&detected_path).await {
-                                        Ok(true) => publish_detected_file(&app, &folder, &detected_path),
+                                        Ok(true) => publish(&folder, &detected_path),
                                         Ok(false) => tracing::warn!(
                                             "Gave up on an unfinished watch folder file: {:?}",
                                             detected_path
@@ -142,6 +151,25 @@ impl WatchFolderManager {
     pub async fn list_watched(&self) -> Vec<String> {
         self.watchers.lock().await.keys().cloned().collect()
     }
+}
+
+/// Refuse a folder that cannot be watched, so that it is not listed as watched.
+/// `notify` by itself accepts a file, and may accept a folder that the app is
+/// not allowed to read.
+fn check_watchable(path: &Path) -> Result<(), AppError> {
+    let problem = match std::fs::metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => "does not exist".to_string(),
+        Err(error) => format!("cannot be opened ({error})"),
+        Ok(metadata) if !metadata.is_dir() => "is not a folder".to_string(),
+        Ok(_) => match std::fs::read_dir(path) {
+            Ok(_) => return Ok(()),
+            Err(error) => format!("cannot be read ({error})"),
+        },
+    };
+    Err(AppError::StorageError {
+        code: StorageErrorCode::IoError,
+        message: format!("Watch folder {problem}: {}", path.display()),
+    })
 }
 
 fn is_file_arrival_event(kind: &EventKind) -> bool {
@@ -201,6 +229,63 @@ fn publish_detected_file(app: &AppHandle, folder_path: &str, path: &Path) {
 mod tests {
     use super::*;
     use notify::event::{CreateKind, DataChange, ModifyKind, RenameMode};
+
+    fn configured(path: &Path, enabled: bool) -> WatchFolderConfig {
+        WatchFolderConfig {
+            path: path.to_string_lossy().into_owned(),
+            model_id: None,
+            language: None,
+            enabled,
+        }
+    }
+
+    #[tokio::test]
+    async fn unwatchable_folders_are_left_out_and_the_rest_are_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("unplugged");
+        let not_a_folder = dir.path().join("notes.txt");
+        std::fs::write(&not_a_folder, b"x").unwrap();
+        let inbox = dir.path().join("inbox");
+        std::fs::create_dir(&inbox).unwrap();
+        let switched_off = dir.path().join("switched off");
+        std::fs::create_dir(&switched_off).unwrap();
+
+        let manager = WatchFolderManager::new();
+        manager
+            .watch_configured(&[
+                configured(&missing, true),
+                configured(&not_a_folder, true),
+                configured(&inbox, true),
+                configured(&switched_off, false),
+            ])
+            .await;
+
+        assert_eq!(
+            manager.list_watched().await,
+            [inbox.to_string_lossy().into_owned()]
+        );
+    }
+
+    #[tokio::test]
+    async fn adding_an_unwatchable_folder_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let not_a_folder = dir.path().join("notes.txt");
+        std::fs::write(&not_a_folder, b"x").unwrap();
+        let manager = WatchFolderManager::new();
+
+        for (path, reason) in [
+            (dir.path().join("unplugged"), "does not exist"),
+            (not_a_folder, "is not a folder"),
+        ] {
+            let error = manager
+                .add_folder(&path.to_string_lossy())
+                .await
+                .expect_err("must be refused")
+                .to_string();
+            assert!(error.contains(reason), "{error}");
+        }
+        assert!(manager.list_watched().await.is_empty());
+    }
 
     #[test]
     fn recognizes_created_and_renamed_files_as_arrivals() {
