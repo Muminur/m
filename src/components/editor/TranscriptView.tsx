@@ -201,7 +201,7 @@ const SegmentLine = memo(function SegmentLine({
               {segment.text.slice(0, activeFindMatch.index)}
               <mark
                 data-testid="active-find-match"
-                className="rounded-sm bg-amber-300 px-0.5 text-foreground dark:bg-amber-600"
+                className="rounded-sm bg-amber-300 px-0.5 text-foreground dark:bg-amber-700"
               >
                 {segment.text.slice(
                   activeFindMatch.index,

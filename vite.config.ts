@@ -36,6 +36,8 @@ export default defineConfig(async () => ({
   },
   test: {
     environment: "jsdom",
+    // Stylesheets import as empty by default; the contrast test reads them.
+    css: { include: [/globals\.css/, /tailwindcss/] },
     globals: true,
     setupFiles: [path.resolve(__dirname, "./src/test/setup.ts")],
     // Only discover tests in the real source tree. Nested git worktrees can

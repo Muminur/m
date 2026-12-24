@@ -77,7 +77,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-start-btn"
               onClick={() => startJob(job.id)}
               title={t("batch.start_job")}
-              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600"
+              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600 dark:text-blue-400"
             >
               <Play size={14} />
             </button>
@@ -99,7 +99,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-start-btn"
               onClick={() => resumeJob(job.id)}
               title={t("batch.resume_job")}
-              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600"
+              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600 dark:text-blue-400"
             >
               <RotateCcw size={14} />
             </button>
@@ -121,7 +121,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-export-btn"
               onClick={handleExport}
               title={t("batch.export_results")}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-green-600 text-white text-xs hover:bg-green-700 transition-colors"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-green-700 text-white text-xs hover:bg-green-800 transition-colors"
             >
               <Download size={12} />
               {t("batch.export")}

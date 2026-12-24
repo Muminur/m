@@ -214,7 +214,7 @@ export function RecordingPanel() {
             <button
               onClick={handleStart}
               disabled={isStarting}
-              className="flex items-center gap-2 px-6 py-3 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors text-sm font-medium disabled:opacity-50"
+              className="flex items-center gap-2 px-6 py-3 bg-red-600 text-white rounded-full hover:bg-red-700 transition-colors text-sm font-medium disabled:opacity-50"
             >
               <Mic size={18} />
               Start Recording
@@ -232,7 +232,7 @@ export function RecordingPanel() {
               ) : (
                 <button
                   onClick={pauseRecording}
-                  className="flex items-center gap-2 px-4 py-3 bg-yellow-500 text-white rounded-full hover:bg-yellow-600 transition-colors text-sm"
+                  className="flex items-center gap-2 px-4 py-3 bg-yellow-500 text-yellow-950 rounded-full hover:bg-yellow-600 transition-colors text-sm"
                 >
                   <Pause size={18} />
                   Pause

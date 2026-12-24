@@ -64,11 +64,17 @@ function NotFound() {
   );
 }
 
+/** Sonner is light unless told otherwise; "system" it follows by itself. */
+function ThemedToaster() {
+  const theme = useSettingsStore((s) => s.settings?.theme ?? "system");
+  return <Toaster position="bottom-right" richColors theme={theme} />;
+}
+
 export default function App() {
   return (
     <>
       <AppInner />
-      <Toaster position="bottom-right" richColors />
+      <ThemedToaster />
     </>
   );
 }
