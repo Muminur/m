@@ -181,13 +181,34 @@ pub fn export_pdf(
 }
 
 /// The text as it goes on the page. Tabs, line breaks and other kinds of space
-/// become a plain space and soft hyphens are removed: the encoder has no code
-/// for them, and dropping a space would join two words.
+/// become a plain space, and soft hyphens and invisible formatting characters
+/// are removed: the encoder has no code for them, and dropping a space would
+/// join two words. The music notes that Whisper writes become `*`.
 fn on_page(text: &str) -> String {
     text.chars()
-        .filter(|&c| c != '\u{AD}')
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|&c| c != '\u{AD}' && !is_invisible_formatting(c))
+        .map(|c| match c {
+            '\u{2669}' | '\u{266A}' | '\u{266B}' | '\u{266C}' => '*',
+            c if c.is_whitespace() => ' ',
+            c => c,
+        })
         .collect()
+}
+
+/// Characters with no shape of their own, which only steer how their neighbours
+/// are joined, broken or ordered.
+fn is_invisible_formatting(c: char) -> bool {
+    matches!(
+        c,
+        // Zero width space, non-joiner, joiner and the two direction marks.
+        '\u{200B}'..='\u{200F}'
+            // Word joiner and byte order mark.
+            | '\u{2060}'
+            | '\u{FEFF}'
+            // Variation selectors.
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{E0100}'..='\u{E01EF}'
+    )
 }
 
 /// Refuse text that the built-in fonts cannot show. printpdf encodes their
@@ -475,6 +496,35 @@ mod tests {
             .map(|&(c, byte)| if c == '•' { 0x7F } else { byte })
             .collect();
         assert_eq!(shown_strings(&pdf)[0], expected);
+    }
+
+    #[test]
+    fn pdf_drops_invisible_characters() {
+        // Zero width space, non-joiner and joiner, word joiner, byte order
+        // mark, direction marks and variation selectors.
+        let noisy = "\u{FEFF}Ze\u{200B}ro\u{200C}wi\u{200D}dth\u{2060} \
+                     ma\u{200E}rk\u{200F}s\u{FE00}\u{FE0F}\u{E0100}\u{E01EF}";
+
+        let pdf = export_pdf(noisy, &one_segment(Some(noisy), noisy), 1000, "en")
+            .expect("invisible characters must not block the export");
+
+        assert_eq!(shown_strings(&pdf)[0], b"Zerowidth marks");
+        assert!(shows(&pdf, b"Zerowidth marks: Zerowidth marks"));
+        // What remains visible is still checked.
+        assert!(export_pdf("\u{2764}\u{FE0F}", &[], 0, "en").is_err());
+    }
+
+    #[test]
+    fn pdf_replaces_music_notes() {
+        let segments = one_segment(Some("\u{266C}"), "\u{2669} la la \u{266A}\u{266B}");
+
+        let pdf = export_pdf("\u{266A} Song \u{266B}", &segments, 1000, "en")
+            .expect("music notes must not block the export");
+
+        assert_eq!(shown_strings(&pdf)[0], b"* Song *");
+        assert!(shows(&pdf, b"*: * la la **"));
+        // A sharp sign is not one of the notes Whisper writes for music.
+        assert!(export_pdf("C\u{266F}", &[], 0, "en").is_err());
     }
 
     #[test]
