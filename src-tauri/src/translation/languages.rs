@@ -62,6 +62,16 @@ pub fn to_flores(code: &str) -> Option<&'static str> {
     }
 }
 
+/// What goes between two translated sentences of a text in `target` (a
+/// FLORES-200 code). Chinese and Japanese write no space there; Korean and the
+/// other supported languages do.
+pub fn sentence_separator(target: &str) -> &'static str {
+    match target {
+        "zho_Hans" | "jpn_Jpan" => "",
+        _ => " ",
+    }
+}
+
 /// Sentence ends in scripts that do not need a space between sentences
 /// (Bangla/Hindi danda, CJK, Arabic, Urdu).
 const SPACELESS_TERMINATORS: [char; 6] = ['।', '。', '？', '！', '؟', '۔'];
@@ -276,8 +286,9 @@ mod tests {
         );
     }
 
-    /// The engine translates each piece on its own and joins the results with a
-    /// space, so pieces may drop surrounding spaces but never any other text.
+    /// The engine translates each piece on its own and joins the results with
+    /// `sentence_separator`, so pieces may drop surrounding spaces but never any
+    /// other text.
     #[test]
     fn no_text_is_lost_or_repeated() {
         let without_spaces = |s: &str| s.split_whitespace().collect::<String>();
@@ -292,6 +303,16 @@ mod tests {
                 without_spaces(text),
                 "{text:?}"
             );
+        }
+    }
+
+    #[test]
+    fn only_chinese_and_japanese_sentences_join_without_a_space() {
+        for target in ["zho_Hans", "jpn_Jpan"] {
+            assert_eq!(sentence_separator(target), "", "{target}");
+        }
+        for target in ["eng_Latn", "kor_Hang", "hin_Deva", "arb_Arab"] {
+            assert_eq!(sentence_separator(target), " ", "{target}");
         }
     }
 
