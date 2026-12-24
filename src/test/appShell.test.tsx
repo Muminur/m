@@ -121,4 +121,24 @@ describe("App shell", () => {
       expect(invokeMock).toHaveBeenCalledWith("list_transcripts", expect.anything())
     );
   });
+
+  it("error_clears_on_navigation", async () => {
+    // React and the boundary both log the thrown error.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderApp("/library/broken");
+    expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+
+    // Same route, other transcript.
+    await goTo("/library/fine");
+    expect(screen.getByText("Transcript fine")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+
+    // Arriving at a failing page still shows its error, and leaving clears it.
+    await goTo("/library/broken");
+    expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+    await goTo("/transcribe");
+    expect(screen.getByText("Drop zone")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+    consoleError.mockRestore();
+  });
 });

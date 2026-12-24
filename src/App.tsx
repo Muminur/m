@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useNavigate, Link } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
 import { Layout } from "./components/common/Layout";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { TranscriptDetail } from "./components/library/TranscriptDetail";
@@ -7,7 +7,7 @@ import { RecordingPanel } from "./components/recording/RecordingPanel";
 import { Toaster } from "sonner";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useUpdateStore } from "./stores/updateStore";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { initTrayBridge } from "./lib/trayBridge";
 import { initAutoTranslate } from "./lib/autoTranslate";
@@ -35,6 +35,16 @@ function LazyFallback() {
       Loading…
     </div>
   );
+}
+
+/**
+ * Every route renders its boundary at the same place in the tree, so React
+ * keeps one instance across routes. Tying it to the path clears a page's error
+ * once the user navigates elsewhere, without remounting healthy pages.
+ */
+function RouteErrorBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;
 }
 
 function NotFound() {
@@ -242,101 +252,101 @@ function AppInner() {
         <Route
           path="library"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <TranscriptDetail />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="library/:id"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <TranscriptDetail />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="recording"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <RecordingPanel />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="models"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <ModelManager />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="transcribe"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <DropZone />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="batch"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <BatchPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="ai"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <AiPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="captions"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <CaptionsPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="integrations"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <IntegrationsPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="settings"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <SettingsPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="*"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <NotFound />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
       </Route>

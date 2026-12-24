@@ -2,6 +2,8 @@ import { Component, type ReactNode } from "react";
 
 interface Props {
   children: ReactNode;
+  /** A shown error is cleared when this value changes, e.g. the route path. */
+  resetKey?: string;
 }
 
 interface State {
@@ -17,6 +19,14 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: { componentStack: string }) {
     console.error("[ErrorBoundary]", error, info.componentStack);
+  }
+
+  componentDidUpdate(prevProps: Props, prevState: State) {
+    // Only an error that was already on screen is cleared: one thrown by this
+    // very update (arriving at a broken page) must still be shown.
+    if (prevState.error && this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null });
+    }
   }
 
   render() {
