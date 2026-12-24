@@ -194,12 +194,14 @@ pub async fn get_transcription_performance(
     load_transcription_performance(&conn, &transcript_id)
 }
 
+/// Cancel the running transcription. With `job_id`, only that job is cancelled.
+/// Returns false when there was nothing (matching) to cancel.
 #[command]
 pub async fn cancel_transcription(
+    job_id: Option<String>,
     transcription_manager: State<'_, Arc<TranscriptionManager>>,
-) -> Result<(), AppError> {
-    transcription_manager.abort();
-    Ok(())
+) -> Result<bool, AppError> {
+    Ok(transcription_manager.cancel(job_id.as_deref()))
 }
 
 // ─── Transcript query commands ────────────────────────────────────────────────

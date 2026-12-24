@@ -17,24 +17,35 @@ pub struct SegmentRow {
     pub is_deleted: bool,
 }
 
+/// Insert segments one by one. Callers that need all-or-nothing behaviour pass
+/// their open transaction; this function never starts one itself.
 pub fn insert_batch(
     conn: &Connection,
     transcript_id: &str,
     segments: &[SegmentResult],
 ) -> Result<Vec<String>, AppError> {
     let mut ids = Vec::with_capacity(segments.len());
+    let mut stmt = conn
+        .prepare(
+            "INSERT INTO segments (id, transcript_id, index_num, start_ms, end_ms, text, confidence, is_deleted)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
+        )
+        .map_err(|e| AppError::StorageError {
+            code: StorageErrorCode::DatabaseError,
+            message: format!("Failed to prepare segment insert: {}", e),
+        })?;
 
     for seg in segments {
         let id = Uuid::new_v4().to_string();
-        conn.execute(
-            "INSERT INTO segments (id, transcript_id, index_num, start_ms, end_ms, text, confidence, is_deleted)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
-            params![
-                id, transcript_id,
-                seg.index as i64, seg.start_ms, seg.end_ms,
-                seg.text, seg.confidence as f64,
-            ],
-        )
+        stmt.execute(params![
+            id,
+            transcript_id,
+            seg.index as i64,
+            seg.start_ms,
+            seg.end_ms,
+            seg.text,
+            seg.confidence as f64,
+        ])
         .map_err(|e| AppError::StorageError {
             code: StorageErrorCode::DatabaseError,
             message: format!("Failed to insert segment {}: {}", seg.index, e),
