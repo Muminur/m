@@ -220,7 +220,9 @@ pub fn update(conn: &Connection, id: &str, upd: &TranscriptUpdate) -> Result<(),
 /// Attach a freshly-started transcription run to an existing placeholder
 /// transcript row (created at recording-stop time). Updates model_id and
 /// language unconditionally; updates audio_path only if currently NULL so
-/// we never clobber a path the placeholder already had.
+/// we never clobber a path the placeholder already had. Fails when the
+/// transcript no longer exists, so no work is spent on a result that could
+/// not be stored.
 pub fn attach_to_transcription(
     conn: &Connection,
     id: &str,
@@ -229,19 +231,26 @@ pub fn attach_to_transcription(
     audio_path: Option<&str>,
 ) -> Result<(), AppError> {
     let now = Utc::now().timestamp();
-    conn.execute(
-        "UPDATE transcripts SET
+    let updated = conn
+        .execute(
+            "UPDATE transcripts SET
             model_id = ?2,
             language = COALESCE(?3, language),
             audio_path = COALESCE(audio_path, ?4),
             updated_at = ?5
          WHERE id = ?1",
-        params![id, model_id, language, audio_path, now],
-    )
-    .map_err(|e| AppError::StorageError {
-        code: StorageErrorCode::DatabaseError,
-        message: format!("Failed to attach transcription to transcript: {}", e),
-    })?;
+            params![id, model_id, language, audio_path, now],
+        )
+        .map_err(|e| AppError::StorageError {
+            code: StorageErrorCode::DatabaseError,
+            message: format!("Failed to attach transcription to transcript: {}", e),
+        })?;
+    if updated == 0 {
+        return Err(AppError::StorageError {
+            code: StorageErrorCode::DatabaseError,
+            message: format!("Transcript '{}' not found", id),
+        });
+    }
     Ok(())
 }
 
@@ -493,5 +502,12 @@ mod tests {
         let (rows, _) = list_filtered(&conn, &filter, &sort, 0, 50).unwrap();
         assert_eq!(rows[0].title, "Alpha");
         assert_eq!(rows[1].title, "Bravo");
+    }
+
+    #[test]
+    fn attach_rejects_missing_transcript() {
+        let conn = test_db();
+        let error = attach_to_transcription(&conn, "gone", "base", None, None).unwrap_err();
+        assert!(error.to_string().contains("gone"), "{error}");
     }
 }

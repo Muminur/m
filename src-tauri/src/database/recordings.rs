@@ -171,6 +171,8 @@ pub fn insert_watch_event(
     Ok(id)
 }
 
+/// Update a watch-folder event. The transcript may be gone by now (a failed job
+/// removes its empty transcript); the link is then stored as NULL.
 pub fn update_watch_event_status(
     conn: &Connection,
     id: &str,
@@ -180,7 +182,12 @@ pub fn update_watch_event_status(
 ) -> Result<(), AppError> {
     let now = Utc::now().timestamp();
     conn.execute(
-        "UPDATE watch_folder_events SET status = ?2, transcript_id = ?3, error_message = ?4, processed_at = ?5 WHERE id = ?1",
+        "UPDATE watch_folder_events
+         SET status = ?2,
+             transcript_id = (SELECT id FROM transcripts WHERE id = ?3),
+             error_message = ?4,
+             processed_at = ?5
+         WHERE id = ?1",
         params![id, status, transcript_id, error_message, now],
     )
     .map_err(|e| AppError::StorageError {
@@ -331,5 +338,44 @@ mod tests {
         .unwrap();
 
         update_watch_event_status(&conn, &id, "transcribed", Some(&transcript_id), None).unwrap();
+    }
+
+    #[test]
+    fn watch_event_update_tolerates_missing_transcript() {
+        let conn = test_db();
+        let id = insert_watch_event(&conn, "/watch", "/watch/a.mp3", "a.mp3").unwrap();
+
+        update_watch_event_status(&conn, &id, "failed", Some("gone"), Some("bad file")).unwrap();
+
+        let row: (String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT status, transcript_id, error_message FROM watch_folder_events WHERE id = ?1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("failed".into(), None, Some("bad file".into())));
+    }
+
+    #[test]
+    fn watch_event_update_keeps_existing_transcript() {
+        let conn = test_db();
+        let id = insert_watch_event(&conn, "/watch", "/watch/a.mp3", "a.mp3").unwrap();
+        conn.execute(
+            "INSERT INTO transcripts (id, title, created_at, updated_at) VALUES ('t1', 'A', 0, 0)",
+            [],
+        )
+        .unwrap();
+
+        update_watch_event_status(&conn, &id, "transcribed", Some("t1"), None).unwrap();
+
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT transcript_id FROM watch_folder_events WHERE id = ?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored.as_deref(), Some("t1"));
     }
 }
