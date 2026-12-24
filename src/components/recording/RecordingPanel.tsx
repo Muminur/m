@@ -1,10 +1,13 @@
-import { useEffect, useRef, useCallback, useState } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Mic, Square, Pause, Play, Radio } from "lucide-react";
 import { useRecordingStore } from "@/stores/recordingStore";
 import { DeviceSelector } from "./DeviceSelector";
 import { handleRecordingStopped } from "@/lib/onRecordingStopped";
 import { invoke } from "@tauri-apps/api/core";
+
+/** Pause between a level reply and the next request. */
+const LEVEL_POLL_MS = 100;
 
 export function RecordingPanel() {
   const navigate = useNavigate();
@@ -25,7 +28,6 @@ export function RecordingPanel() {
     setSelectedDevice,
   } = useRecordingStore();
 
-  const levelPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [systemAudioAvailable, setSystemAudioAvailable] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -50,36 +52,37 @@ export function RecordingPanel() {
     };
   }, [setAudioSource]);
 
-  // Poll audio levels during recording
+  // Read the level and elapsed time about ten times a second while recording,
+  // one request at a time. Paused, neither changes: one read is enough.
   useEffect(() => {
-    if (status === "recording" || status === "paused") {
-      levelPollRef.current = setInterval(async () => {
-        try {
-          const level = await invoke<{
-            levelDb?: number;
-            level_db?: number;
-            durationMs?: number;
-            duration_ms?: number;
-            status: string;
-          }>("get_recording_level");
-          useRecordingStore.setState({
-            audioLevel: level.levelDb ?? level.level_db ?? -60,
-            durationMs: level.durationMs ?? level.duration_ms ?? 0,
-          });
-        } catch {
-          // ignore polling errors
-        }
-      }, 33); // ~30Hz
-    } else {
-      if (levelPollRef.current) {
-        clearInterval(levelPollRef.current);
-        levelPollRef.current = null;
+    if (status !== "recording" && status !== "paused") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const read = async () => {
+      try {
+        const level = await invoke<{
+          levelDb?: number;
+          level_db?: number;
+          durationMs?: number;
+          duration_ms?: number;
+          status: string;
+        }>("get_recording_level");
+        if (cancelled) return;
+        useRecordingStore.setState({
+          audioLevel: level.levelDb ?? level.level_db ?? -60,
+          durationMs: level.durationMs ?? level.duration_ms ?? 0,
+        });
+      } catch {
+        // The next read may succeed.
       }
-    }
+      if (!cancelled && status === "recording") timer = setTimeout(read, LEVEL_POLL_MS);
+    };
+    void read();
+
     return () => {
-      if (levelPollRef.current) {
-        clearInterval(levelPollRef.current);
-      }
+      cancelled = true;
+      clearTimeout(timer);
     };
   }, [status]);
 

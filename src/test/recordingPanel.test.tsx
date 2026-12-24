@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { RecordingPanel } from "@/components/recording/RecordingPanel";
@@ -232,6 +232,105 @@ describe("RecordingPanel", () => {
       expect(mockNavigate).toHaveBeenCalledWith("/library/transcript-42");
     });
     expect(startTranscriptionInBackground).toHaveBeenCalledWith("/tmp/rec-42.wav", "transcript-42");
+  });
+
+  describe("level meter", () => {
+    const levelCalls = () =>
+      mockInvoke.mock.calls.filter(([command]) => command === "get_recording_level").length;
+
+    /** Answer each level request with `reply`; the rest as usual. */
+    function answerLevel(reply: () => Promise<unknown>) {
+      mockInvoke.mockImplementation((command: string) => {
+        if (command === "get_recording_level") return reply();
+        if (command === "get_audio_devices") return Promise.resolve([]);
+        if (command === "is_system_audio_available") return Promise.resolve(false);
+        return Promise.resolve();
+      });
+    }
+
+    const level = (durationMs: number) => ({ levelDb: -12, durationMs, status: "recording" });
+
+    /** A level request the test answers itself. */
+    function holdLevel() {
+      let answer!: (value: unknown) => void;
+      answerLevel(() => new Promise((resolve) => (answer = resolve)));
+      return (value: unknown) => act(async () => answer(value));
+    }
+
+    async function renderRecording(status: "recording" | "paused" = "recording") {
+      useRecordingStore.setState({ status });
+      let view!: ReturnType<typeof renderPanel>;
+      await act(async () => {
+        view = renderPanel();
+      });
+      return view;
+    }
+
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("reads about ten times a second", async () => {
+      answerLevel(() => Promise.resolve(level(1000)));
+      await renderRecording();
+
+      await advance(1000);
+
+      expect(levelCalls()).toBeGreaterThanOrEqual(9);
+      expect(levelCalls()).toBeLessThanOrEqual(11);
+    });
+
+    it("waits for each reply before asking again", async () => {
+      const answer = holdLevel();
+      await renderRecording();
+
+      await advance(1000);
+      expect(levelCalls()).toBe(1);
+
+      await answer(level(1000));
+      await advance(100);
+      expect(levelCalls()).toBe(2);
+    });
+
+    it("reads once while paused, for the elapsed time, and then stops", async () => {
+      answerLevel(() => Promise.resolve(level(7000)));
+      await renderRecording("paused");
+
+      await advance(1000);
+      expect(levelCalls()).toBe(1);
+      expect(screen.getByText("00:07")).toBeInTheDocument();
+
+      await act(async () => useRecordingStore.setState({ status: "recording" }));
+      await advance(500);
+      expect(levelCalls()).toBeGreaterThan(3);
+    });
+
+    it("ignores a reply that arrives after the recording ended", async () => {
+      const answer = holdLevel();
+      await renderRecording();
+      await advance(100);
+
+      await act(async () => useRecordingStore.setState({ status: "idle", durationMs: 0 }));
+      await answer(level(5000));
+      await advance(1000);
+
+      expect(useRecordingStore.getState().durationMs).toBe(0);
+      expect(levelCalls()).toBe(1);
+    });
+
+    it("ignores a reply that arrives after the page closed", async () => {
+      const answer = holdLevel();
+      const view = await renderRecording();
+      await advance(100);
+
+      view.unmount();
+      await answer(level(5000));
+      await advance(1000);
+
+      expect(useRecordingStore.getState().durationMs).toBe(0);
+      expect(levelCalls()).toBe(1);
+    });
   });
 
   it("does not navigate when Stop fails (null result)", async () => {
