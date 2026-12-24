@@ -36,7 +36,7 @@ Open the [latest GitHub Release](https://github.com/Muminur/m/releases/latest) a
 | `WhisperDesk_*_x64-setup.exe` | Windows 10+                                 |
 | `WhisperDesk_*_x64_en-US.msi` | Windows 10+ administrative/MSI deployment   |
 
-The Windows package currently provides the desktop shell and Windows audio capture, but it does not include local Whisper inference or offline NLLB translation. Local transcription is supported on macOS only in this version.
+The Windows package currently provides the desktop shell and Windows audio capture, but it does not include local Whisper inference or offline NLLB translation. Local transcription is supported on macOS only in this version, and so is saving API keys. See [What works on Windows](#what-works-on-windows).
 
 On macOS, open the DMG and copy WhisperDesk to Applications. If Gatekeeper blocks the first launch, open **System Settings → Privacy & Security** and choose **Open Anyway** for WhisperDesk.
 
@@ -47,7 +47,16 @@ On macOS, open the DMG and copy WhisperDesk to Applications. If Gatekeeper block
 - Apple Silicon Macs can use Metal acceleration. Intel Macs use CPU inference, and the unavailable Metal setting is disabled.
 - On macOS, the floating recorder appears as a draggable pill on first launch, remains visible across Spaces and fullscreen apps, and does not steal focus. Toggle it from **Floating Recorder** in the menu bar tray. Its visibility choice is remembered.
 - Closing the main window leaves WhisperDesk running in the tray. Quit it with **Quit WhisperDesk** in the tray menu.
-- Choose **Transcribe File** in the sidebar to process an existing audio file.
+- On macOS, choose **Transcribe File** in the sidebar to process an existing audio file.
+
+### What works on Windows
+
+The speech engine, the offline translation engine and secure key storage are built for macOS only, so Windows does not have them. In the current source, the pages concerned say so; v1.0.2 does not.
+
+- Model downloads, the file drop area and **Transcribe** buttons, offline translation, the fields that save a key or secret, and adding a watch folder are disabled.
+- Recording works. Each recording is saved to the library without text.
+- Files found by a watch folder that is already set up are not transcribed.
+- YouTube audio download works; see [Optional YouTube import dependencies](#optional-youtube-import-dependencies).
 
 ## Downloading models
 
@@ -61,7 +70,7 @@ No speech or translation model is bundled in the installer. Model downloads need
 
 If a Whisper download is interrupted, downloading the model again resumes it. Cancelling a download discards what was fetched. A finished download is checked against its SHA-256 checksum.
 
-Downloading a Whisper model in the current Windows build does not enable local inference; the Windows transcription engine is not compiled into this release.
+On Windows there is no transcription engine, so the **Models** page disables its download buttons and says why. v1.0.2 still offers the downloads, but a downloaded model cannot be used there.
 
 ### Offline translation on macOS
 
@@ -80,9 +89,9 @@ The **Transcribe File → Import from YouTube** control is disabled until both `
 brew install yt-dlp ffmpeg
 ```
 
-WhisperDesk also detects compatible binaries available on `PATH` and common Homebrew locations. These tools are optional and are not installed by the one-line app installer.
+On Windows, install both and put them on the `PATH`. On macOS, WhisperDesk also looks in the common Homebrew locations. These tools are optional and are not installed by the one-line app installer.
 
-Paste the link of a single video (a `youtube.com` watch or Shorts link, `youtu.be`, or `music.youtube.com`). Playlist, channel, and search links, and streams that are still live, are refused. Importing needs the **Allow All** network policy. The audio is downloaded as WAV and selected on the **Transcribe File** page; press **Transcribe** to process it. The download shows no percentage and has no cancel button; quitting WhisperDesk stops it.
+Paste the link of a single video (a `youtube.com` watch or Shorts link, `youtu.be`, or `music.youtube.com`). Playlist, channel, and search links, and streams that are still live, are refused. Importing needs the **Allow All** network policy. The audio is downloaded as WAV and selected on the **Transcribe File** page. On macOS, press **Transcribe** to process it. On Windows the audio cannot be transcribed; the file is kept under `imports\youtube` in WhisperDesk's data folder. A download that has not been transcribed is removed when you import again a day or more later. The download shows no percentage and has no cancel button; quitting WhisperDesk stops it.
 
 ## Updating or reinstalling
 
@@ -124,7 +133,7 @@ RUSTFLAGS="-C link-arg=-L${CLANG_RT_DIR} -C link-arg=-lclang_rt.osx" \
 
 The first macOS build compiles oneDNN for offline NLLB translation. It can take substantially longer than later builds and needs several gigabytes of free temporary build space. Do not commit or publish updater private keys, API keys, Keychain exports, `.env` files, or other credentials. Release installation does not require Rust, Node.js, Xcode, or CMake.
 
-On Windows, install Microsoft C++ Build Tools and WebView2 as described in the Tauri prerequisites before building. The current source still excludes whisper-rs and NLLB from Windows, so a Windows source build has the same local transcription/translation limitation as the release package.
+On Windows, install Microsoft C++ Build Tools and WebView2 as described in the Tauri prerequisites before building. The current source still excludes whisper-rs, NLLB and key storage from Windows, so a Windows source build has the same limitations as the release package.
 
 ## Troubleshooting and behaviour notes
 
@@ -132,20 +141,26 @@ These notes describe the current source.
 
 ### Where WhisperDesk keeps its files
 
-- Database, models, recordings, and settings: `~/Library/Application Support/com.whisperdesk.app` on macOS, `%APPDATA%\com.whisperdesk.app` on Windows.
+- Database, models, recordings, imported audio, and settings: `~/Library/Application Support/com.whisperdesk.app` on macOS, `%APPDATA%\com.whisperdesk.app` on Windows.
 - Logs: release builds write a daily file, `whisperdesk.log.<date>` (UTC), to `~/Library/Logs/WhisperDesk/` (on Windows, `%USERPROFILE%\Library\Logs\WhisperDesk\`). Development builds log to the terminal.
 
-### The settings file is damaged
+### The settings file is damaged or cannot be read
 
-If `settings.json` cannot be understood, WhisperDesk moves it aside as `settings.json.corrupt-<timestamp>`, starts with the defaults, and shows a message. The defaults allow internet access, so set **Offline** or **Local Only** again if you had chosen one. If only some values are invalid, just those are reset and a copy of the file is kept as `settings.json.invalid-<timestamp>`; an invalid network policy becomes **Offline**.
+If WhisperDesk cannot read or understand `settings.json` when it starts, it uses the default settings with the network policy set to **Offline**, and shows a message that names the file. Model downloads, update checks, YouTube import and DeepL do not work until you go back online: choose **Allow All** in **Settings → Network Policy** (or **Local Only**, if that is what you used).
+
+- A damaged file is moved aside as `settings.json.corrupt-<timestamp>`, so your old values are still in it.
+- A file that cannot be opened is left where it is. WhisperDesk stays offline until you change the network policy or the file can be read at a later start. Changing any setting replaces the file.
+- If only some values are invalid, just those are reset and a copy of the file is kept as `settings.json.invalid-<timestamp>`; an invalid network policy becomes **Offline**.
+
+Having no settings file at all, as on a first start, is not an error: the normal defaults apply, including **Allow All**.
 
 ### The app or the computer stopped during a recording
 
-At the next start, WhisperDesk repairs the audio and adds it to the library as **Recording**, followed by the date and time. Open it and press **Transcribe**. If a recording of both microphone and system audio has a microphone file that is damaged beyond repair, the system audio is added on its own and the damaged file is left on disk. Quitting WhisperDesk while recording saves the recording first. If capture fails, the audio recorded up to that point is kept and a message says so.
+At the next start, WhisperDesk repairs the audio and adds it to the library with the title **Recording YYYY-MM-DD HH:MM (recovered)**, dated when the recording started. On macOS, open it and press **Transcribe**. If a recording of both microphone and system audio has a microphone file that is damaged beyond repair, the system audio is added on its own and the damaged file is left on disk. Quitting WhisperDesk while recording saves the recording first. If capture fails, the audio recorded up to that point is kept and a message says so.
 
 ### A download, update check, or import is blocked
 
-**Offline** blocks all network requests, and **Local Only** allows only local and private addresses. Model downloads, update checks, YouTube import, and DeepL need **Allow All** in **Settings → Network Policy**.
+**Offline** blocks all network requests, and **Local Only** allows only local and private addresses. Model downloads, update checks, YouTube import, and DeepL need **Allow All** in **Settings → Network Policy**. If you did not choose **Offline** yourself, see [the settings file note](#the-settings-file-is-damaged-or-cannot-be-read).
 
 ### A watch folder says "Not watching"
 
