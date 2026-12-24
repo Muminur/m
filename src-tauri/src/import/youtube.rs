@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use url::Url;
 
@@ -51,8 +54,12 @@ const SEARCH_LINK: &str =
     "This link is a search results page, not a single video. Open one video and paste its link.";
 
 fn invalid_url(message: impl Into<String>) -> AppError {
+    import_error(ImportErrorCode::InvalidUrl, message)
+}
+
+fn import_error(code: ImportErrorCode, message: impl Into<String>) -> AppError {
     AppError::ImportError {
-        code: ImportErrorCode::InvalidUrl,
+        code,
         message: message.into(),
     }
 }
@@ -123,33 +130,11 @@ impl YouTubeImporter {
         // yt-dlp owns its networking. Re-check the shared policy immediately
         // before spawning it so settings changes during import preparation win.
         ensure_youtube_network_allowed(network)?;
-        let output = Command::new(&binary)
-            .args(ytdlp_args(&ffmpeg_path, &output_template_str, &video_url))
-            .output()
-            .map_err(|e| AppError::ImportError {
-                code: ImportErrorCode::DownloadFailed,
-                message: format!("Failed to spawn yt-dlp: {}", e),
-            })?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-            let code = Self::classify_error(&stderr);
-            return Err(AppError::ImportError {
-                code,
-                message: format!(
-                    "yt-dlp failed: {}",
-                    stderr.lines().last().unwrap_or("unknown error")
-                ),
-            });
-        }
+        let mut command = Command::new(&binary);
+        command.args(ytdlp_args(&ffmpeg_path, &output_template_str, &video_url));
 
         // 6. Parse JSON metadata from stdout
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let meta: serde_json::Value =
-            serde_json::from_str(stdout.trim()).map_err(|_| AppError::ImportError {
-                code: ImportErrorCode::DownloadFailed,
-                message: "yt-dlp did not return valid JSON metadata".into(),
-            })?;
+        let meta = run_ytdlp(&mut command, DOWNLOAD_TIMEOUT)?;
 
         let title = meta["title"].as_str().unwrap_or("Untitled").to_string();
 
@@ -343,6 +328,274 @@ fn ytdlp_args(ffmpeg_path: &str, output_template: &str, video_url: &str) -> Vec<
     ]
     .map(str::to_string)
     .to_vec()
+}
+
+// ── Running yt-dlp ─────────────────────────────────────────────────────────────
+
+/// How long one download and conversion may take. yt-dlp's own socket timeouts
+/// and retries end a dead connection much sooner than this.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// How long the output pipes may stay open once the process has ended or has
+/// been killed.
+const PIPE_CLOSE_GRACE: Duration = Duration::from_secs(5);
+/// Far more than the metadata of one video.
+const STDOUT_KEPT_BYTES: usize = 32 * 1024 * 1024;
+/// Only the end of stderr is used, so a chatty run cannot grow without bound.
+const STDERR_KEPT_BYTES: usize = 64 * 1024;
+
+#[derive(Debug)]
+struct ProcessOutput {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+#[derive(Debug)]
+enum ProcessError {
+    NotFound,
+    Io(std::io::Error),
+    /// The time ran out and the process tree was killed. `pipes_closed` is
+    /// false if something still held its output open afterwards.
+    TimedOut {
+        pipes_closed: bool,
+        stderr: Vec<u8>,
+    },
+}
+
+/// Reads one pipe of a child on its own thread, so that a full pipe never
+/// blocks the child while we wait for it.
+struct PipeDrain {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    closed: mpsc::Receiver<()>,
+}
+
+impl PipeDrain {
+    /// Collect the last `kept` bytes of `pipe`.
+    fn start(pipe: Option<impl Read + Send + 'static>, kept: usize) -> Self {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&bytes);
+        let (done, closed) = mpsc::channel();
+        std::thread::spawn(move || {
+            if let Some(mut pipe) = pipe {
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            let mut bytes = sink.lock().unwrap_or_else(PoisonError::into_inner);
+                            bytes.extend_from_slice(&chunk[..read]);
+                            let excess = bytes.len().saturating_sub(kept);
+                            bytes.drain(..excess);
+                        }
+                        Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            let _ = done.send(());
+        });
+        Self { bytes, closed }
+    }
+
+    /// Wait until `deadline` for the pipe to close, then take what has arrived.
+    fn finish(self, deadline: Instant) -> (bool, Vec<u8>) {
+        let wait = deadline.saturating_duration_since(Instant::now());
+        let closed = self.closed.recv_timeout(wait).is_ok();
+        let mut bytes = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
+        (closed, std::mem::take(&mut *bytes))
+    }
+}
+
+/// Run a command to its end and collect its output. If `timeout` passes first,
+/// the process and everything it started are killed.
+fn run_with_timeout(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<ProcessOutput, ProcessError> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    process_tree::prepare(command);
+    let mut child = command.spawn().map_err(|error| match error.kind() {
+        ErrorKind::NotFound => ProcessError::NotFound,
+        _ => ProcessError::Io(error),
+    })?;
+    let stdout = PipeDrain::start(child.stdout.take(), STDOUT_KEPT_BYTES);
+    let stderr = PipeDrain::start(child.stderr.take(), STDERR_KEPT_BYTES);
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL_INTERVAL),
+            Ok(None) => {
+                process_tree::kill_tree(&mut child);
+                let grace = Instant::now() + PIPE_CLOSE_GRACE;
+                let (stdout_closed, _) = stdout.finish(grace);
+                let (stderr_closed, stderr) = stderr.finish(grace);
+                return Err(ProcessError::TimedOut {
+                    pipes_closed: stdout_closed && stderr_closed,
+                    stderr,
+                });
+            }
+            Err(error) => {
+                process_tree::kill_tree(&mut child);
+                return Err(ProcessError::Io(error));
+            }
+        }
+    };
+
+    // A helper that outlives the process can hold its pipes open.
+    let grace = Instant::now() + PIPE_CLOSE_GRACE;
+    let (stdout_closed, stdout) = stdout.finish(grace);
+    let (stderr_closed, stderr) = stderr.finish(grace);
+    if !(stdout_closed && stderr_closed) {
+        process_tree::kill_leftovers(&child);
+    }
+    Ok(ProcessOutput {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+/// Killing yt-dlp together with the processes it starts: the second process of
+/// `yt-dlp.exe` on Windows, and ffmpeg everywhere. `Child::kill` reaches only
+/// the first one.
+mod process_tree {
+    use super::{Child, Command};
+
+    /// Set up a command so that its tree can be killed later.
+    pub(super) fn prepare(command: &mut Command) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // No console window for a helper program of a desktop app.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            // A process group of its own, which its children inherit.
+            command.process_group(0);
+        }
+    }
+
+    /// Kill the child and everything it started, then reap it.
+    pub(super) fn kill_tree(child: &mut Child) {
+        #[cfg(windows)]
+        {
+            // `taskkill /T` finds descendants by their parent's process id, so
+            // it has to run while the child still exists.
+            let mut taskkill = Command::new("taskkill");
+            taskkill
+                .args(["/T", "/F", "/PID", &child.id().to_string()])
+                .stdin(super::Stdio::null())
+                .stdout(super::Stdio::null())
+                .stderr(super::Stdio::null());
+            prepare(&mut taskkill);
+            if let Err(error) = taskkill.status() {
+                tracing::warn!("Could not run taskkill: {error}");
+            }
+        }
+        #[cfg(unix)]
+        kill_group(child.id());
+        // In case the above did not work.
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    /// Kill what is still running after the child itself has ended.
+    pub(super) fn kill_leftovers(child: &Child) {
+        #[cfg(unix)]
+        kill_group(child.id());
+        // Windows cannot find the descendants of a process that has exited.
+        #[cfg(not(unix))]
+        let _ = child;
+    }
+
+    /// Kill the process group that `prepare` gave the child.
+    #[cfg(unix)]
+    fn kill_group(leader: u32) {
+        extern "C" {
+            fn kill(pid: i32, signal: i32) -> i32;
+        }
+        const SIGKILL: i32 = 9;
+        let Ok(group) = i32::try_from(leader) else {
+            return;
+        };
+        if group > 1 {
+            // SAFETY: `kill` takes two integers and touches no memory of ours.
+            // A negative pid names a process group.
+            unsafe {
+                kill(-group, SIGKILL);
+            }
+        }
+    }
+}
+
+/// Run a prepared yt-dlp command and return the metadata of the download.
+fn run_ytdlp(command: &mut Command, timeout: Duration) -> Result<serde_json::Value, AppError> {
+    let output = run_with_timeout(command, timeout).map_err(|error| match error {
+        ProcessError::NotFound => import_error(
+            ImportErrorCode::YtDlpNotFound,
+            "yt-dlp is not installed. Install it and make it available on PATH \
+             (macOS Homebrew: 'brew install yt-dlp').",
+        ),
+        ProcessError::Io(error) => import_error(
+            ImportErrorCode::DownloadFailed,
+            format!("Could not run yt-dlp: {error}"),
+        ),
+        ProcessError::TimedOut {
+            pipes_closed,
+            stderr,
+        } => {
+            tracing::warn!(
+                pipes_closed,
+                last_line = String::from_utf8_lossy(&stderr).lines().last(),
+                "yt-dlp ran out of time and was killed"
+            );
+            import_error(
+                ImportErrorCode::DownloadFailed,
+                "The YouTube import took too long and was stopped.",
+            )
+        }
+    })?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(import_error(
+            YouTubeImporter::classify_error(&stderr),
+            format!(
+                "yt-dlp failed: {}",
+                stderr.lines().last().unwrap_or("unknown error")
+            ),
+        ));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let metadata = stdout.lines().rev().find_map(|line| {
+        serde_json::from_str::<serde_json::Value>(line.trim())
+            .ok()
+            .filter(serde_json::Value::is_object)
+    });
+    metadata.ok_or_else(|| {
+        let cut_off = stdout
+            .lines()
+            .any(|line| line.trim_start().starts_with('{'));
+        import_error(
+            ImportErrorCode::DownloadFailed,
+            if cut_off {
+                "yt-dlp did not return valid JSON metadata"
+            } else {
+                "yt-dlp finished without downloading anything. Live streams cannot be \
+                 imported; try again after the stream has ended."
+            },
+        )
+    })
 }
 
 /// yt-dlp may access arbitrary external hosts while resolving and downloading
@@ -595,6 +848,123 @@ mod tests {
         ] {
             rejection(link);
         }
+    }
+
+    // ── Running yt-dlp ────────────────────────────────────────────────────
+
+    const STAND_IN: &str = "WHISPERDESK_TEST_STAND_IN";
+
+    /// A stand-in for yt-dlp that exists on every platform: this test binary,
+    /// running `stand_in_process` in the given mode.
+    fn stand_in(mode: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args([
+                "--exact",
+                "import::youtube::tests::stand_in_process",
+                "--nocapture",
+            ])
+            .env(STAND_IN, mode);
+        command
+    }
+
+    /// The body of the stand-in. In a normal test run it does nothing.
+    #[test]
+    fn stand_in_process() {
+        use std::io::Write;
+
+        match std::env::var(STAND_IN).as_deref() {
+            Ok("hang") => std::thread::sleep(Duration::from_secs(30)),
+            Ok("tree") => {
+                // The grandchild inherits the output pipes, as ffmpeg does.
+                let mut grandchild = stand_in("grandchild").spawn().expect("grandchild");
+                std::thread::sleep(Duration::from_secs(30));
+                let _ = grandchild.wait();
+            }
+            Ok("grandchild") => {
+                let _ = writeln!(std::io::stderr(), "grandchild is running");
+                std::thread::sleep(Duration::from_secs(30));
+            }
+            Ok("noisy") => {
+                // Far more than a pipe holds.
+                let mut stderr = std::io::stderr().lock();
+                for _ in 0..2048 {
+                    let _ = writeln!(stderr, "{}", "w".repeat(1023));
+                }
+                let _ = writeln!(stderr, "the last warning");
+                let _ = writeln!(std::io::stdout(), "\n{{\"title\":\"Noisy\"}}");
+            }
+            _ => {}
+        }
+    }
+
+    fn failure_message(result: Result<serde_json::Value, AppError>) -> String {
+        match result {
+            Err(AppError::ImportError { message, .. }) => message,
+            other => panic!("expected an import error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn missing_executable_says_yt_dlp_is_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut command = Command::new(dir.path().join("yt-dlp"));
+        match run_ytdlp(&mut command, Duration::from_secs(5)) {
+            Err(AppError::ImportError {
+                code: ImportErrorCode::YtDlpNotFound,
+                message,
+            }) => assert!(message.contains("not installed"), "{message}"),
+            other => panic!("expected YtDlpNotFound, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn success_without_json_reports_a_live_stream() {
+        let message = failure_message(run_ytdlp(&mut stand_in("no-json"), Duration::from_secs(30)));
+        assert!(message.contains("Live streams"), "{message}");
+    }
+
+    #[test]
+    fn timeout_kills_and_returns_in_bounded_time() {
+        let started = std::time::Instant::now();
+        let message = failure_message(run_ytdlp(&mut stand_in("hang"), Duration::from_millis(500)));
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(10), "took {elapsed:?}");
+        assert!(message.contains("was stopped"), "{message}");
+    }
+
+    #[test]
+    fn timeout_kills_the_whole_process_tree() {
+        match run_with_timeout(&mut stand_in("tree"), Duration::from_secs(2)) {
+            Err(ProcessError::TimedOut {
+                pipes_closed,
+                stderr,
+            }) => {
+                let stderr = String::from_utf8_lossy(&stderr);
+                assert!(
+                    stderr.contains("grandchild is running"),
+                    "the grandchild never started: {stderr}"
+                );
+                assert!(pipes_closed, "a process of the tree survived the timeout");
+            }
+            other => panic!("expected a timeout, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn only_the_end_of_a_long_output_is_kept() {
+        let long = std::io::Cursor::new([vec![b'a'; 20_000], b"the end".to_vec()].concat());
+        let (closed, kept) =
+            PipeDrain::start(Some(long), 10).finish(Instant::now() + Duration::from_secs(5));
+        assert!(closed);
+        assert_eq!(kept, b"aaathe end");
+    }
+
+    #[test]
+    fn large_stderr_output_does_not_block() {
+        let meta = run_ytdlp(&mut stand_in("noisy"), Duration::from_secs(20))
+            .expect("the run hung or failed");
+        assert_eq!(meta["title"], "Noisy");
     }
 
     #[test]
