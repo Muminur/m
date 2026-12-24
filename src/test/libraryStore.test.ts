@@ -7,6 +7,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
+/** The commands invoked so far, in order. */
+const commands = () => mockInvoke.mock.calls.map(([command]) => command);
+
 const makeTranscript = (id: string, overrides?: Partial<Transcript>): Transcript => ({
   id,
   title: `Transcript ${id}`,
@@ -372,13 +375,20 @@ describe("libraryStore", () => {
     it("calls restore_transcript and reloads", async () => {
       mockInvoke.mockImplementation((cmd: string) => {
         if (cmd === "list_transcripts")
-          return Promise.resolve({ items: [], total: 0, page: 0, pageSize: 50 });
+          return Promise.resolve({
+            items: [makeTranscript("t1")],
+            total: 1,
+            page: 0,
+            pageSize: 50,
+          });
         return Promise.resolve();
       });
 
       await useLibraryStore.getState().restoreTranscript("t1");
 
       expect(mockInvoke).toHaveBeenCalledWith("restore_transcript", { transcriptId: "t1" });
+      expect(commands()).toEqual(["restore_transcript", "list_transcripts"]);
+      expect(useLibraryStore.getState().transcripts.map((t) => t.id)).toEqual(["t1"]);
     });
   });
 
@@ -410,7 +420,10 @@ describe("libraryStore", () => {
     });
 
     it("createFolder invokes and reloads folders", async () => {
-      mockInvoke.mockResolvedValue([]);
+      const folders: Folder[] = [{ id: "f9", name: "New Folder", sortOrder: 0 }];
+      mockInvoke.mockImplementation((cmd: string) =>
+        Promise.resolve(cmd === "list_folders" ? folders : "f9")
+      );
 
       await useLibraryStore.getState().createFolder("New Folder", undefined, "#ff0000");
 
@@ -419,14 +432,19 @@ describe("libraryStore", () => {
         parentId: null,
         color: "#ff0000",
       });
+      expect(commands()).toEqual(["create_folder", "list_folders"]);
+      expect(useLibraryStore.getState().folders).toEqual(folders);
     });
 
     it("deleteFolder invokes and reloads folders", async () => {
+      useLibraryStore.setState({ folders: [{ id: "f1", name: "Work", sortOrder: 0 }] });
       mockInvoke.mockResolvedValue([]);
 
       await useLibraryStore.getState().deleteFolder("f1");
 
       expect(mockInvoke).toHaveBeenCalledWith("delete_folder", { id: "f1" });
+      expect(commands()).toEqual(["delete_folder", "list_folders"]);
+      expect(useLibraryStore.getState().folders).toEqual([]);
     });
   });
 
@@ -457,6 +475,7 @@ describe("libraryStore", () => {
     });
 
     it("removeTagFromTranscript invokes untag and reloads tags", async () => {
+      useLibraryStore.setState({ tags: [{ id: "tag1", name: "important" }] });
       mockInvoke.mockImplementation((cmd: string) => {
         if (cmd === "list_tags") return Promise.resolve([]);
         return Promise.resolve();
@@ -468,6 +487,8 @@ describe("libraryStore", () => {
         transcriptId: "t1",
         tagId: "tag1",
       });
+      expect(commands()).toEqual(["untag_transcript", "list_tags"]);
+      expect(useLibraryStore.getState().tags).toEqual([]);
     });
   });
 });

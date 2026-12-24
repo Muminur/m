@@ -138,11 +138,10 @@ describe("LibraryList", () => {
     setStoreState({
       transcripts: [makeTranscript("1", { sourceType: "mic" })],
     });
-    const { container } = renderWithRouter(<LibraryList />);
+    renderWithRouter(<LibraryList />);
 
-    // Mic icon from lucide has specific SVG structure
-    const svgs = container.querySelectorAll("svg");
-    expect(svgs.length).toBeGreaterThan(0);
+    const row = screen.getByText("Transcript 1").closest("li")!;
+    expect(row.querySelector("svg.lucide-mic")).toBeInTheDocument();
   });
 
   it("shows star indicator for starred transcripts", () => {

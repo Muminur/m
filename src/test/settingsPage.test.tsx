@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { useUpdateStore } from "@/stores/updateStore";
 import i18n from "@/i18n";
 
 const mockInvoke = vi.fn();
@@ -51,18 +52,6 @@ vi.mock("@/stores/modelStore", () => {
   };
 });
 
-// Mock updateStore
-vi.mock("@/stores/updateStore", () => ({
-  useUpdateStore: vi.fn(() => ({
-    version: "1.0.0",
-    updateAvailable: false,
-    isChecking: false,
-    checkForUpdate: vi.fn(),
-    loadVersion: vi.fn(),
-    installUpdate: vi.fn(),
-  })),
-}));
-
 vi.mock("@/stores/translationModelStore", () => ({
   useTranslationModelStore: vi.fn(() => ({
     models: [],
@@ -88,6 +77,14 @@ describe("SettingsPage", () => {
     mockInvoke.mockReset();
     mockUpdateSettings.mockReset().mockResolvedValue(undefined);
     mockInvoke.mockImplementation(() => Promise.resolve(false));
+    // The real store, so that the page is tested against its real shape.
+    useUpdateStore.setState({
+      appVersion: null,
+      update: null,
+      checking: false,
+      installing: false,
+      error: null,
+    });
   });
 
   it("renders the Settings heading", async () => {
@@ -209,6 +206,28 @@ describe("SettingsPage", () => {
       expect(screen.getByDisplayValue("metal")).toBeDisabled();
     });
     expect(screen.getByText(/requires an Apple Silicon Mac/)).toBeInTheDocument();
+  });
+
+  it("shows the version, checks for an update and installs it", async () => {
+    useUpdateStore.setState({ appVersion: "9.8.7" });
+    mockInvoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "check_for_update" ? { version: "10.0.0" } : false)
+    );
+    await act(async () => {
+      renderSettings();
+    });
+    expect(screen.getByText("Current version: 9.8.7")).toBeInTheDocument();
+    expect(screen.getByText("WhisperDesk is up to date")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    });
+    expect(screen.getByText("Update available: 10.0.0")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Install & Restart" }));
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("download_and_install_update");
   });
 
   it("persists the visible target when auto-translate is enabled", async () => {
