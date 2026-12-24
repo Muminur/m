@@ -27,6 +27,12 @@ interface ModelState {
 
 let listenersInitialized = false;
 
+/** `cancel_model_download` fails this way when no download of the model is running. */
+function isNothingToCancel(error: unknown): boolean {
+  const { kind, detail } = (error ?? {}) as { kind?: string; detail?: { code?: string } };
+  return kind === "ModelError" && detail?.code === "NotFound";
+}
+
 export const useModelStore = create<ModelState>((set, get) => ({
   models: [],
   downloadProgress: {},
@@ -55,14 +61,19 @@ export const useModelStore = create<ModelState>((set, get) => ({
   cancelDownload: async (modelId: string) => {
     try {
       await invoke("cancel_model_download", { modelId });
-      set((s) => {
-        const progress = { ...s.downloadProgress };
-        delete progress[modelId];
-        return { downloadProgress: progress };
-      });
     } catch (err) {
-      set({ error: formatError(err) });
+      // A second cancel, or one that comes after the download has ended, finds
+      // nothing to stop. That is what was asked for, so it is no error.
+      if (!isNothingToCancel(err)) {
+        set({ error: formatError(err) });
+        return;
+      }
     }
+    set((s) => {
+      const progress = { ...s.downloadProgress };
+      delete progress[modelId];
+      return { downloadProgress: progress };
+    });
   },
 
   deleteModel: async (modelId: string) => {

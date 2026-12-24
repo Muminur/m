@@ -95,6 +95,47 @@ describe("modelStore", () => {
       expect(mockInvoke).toHaveBeenCalledWith("cancel_model_download", { modelId: "base" });
       expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
     });
+
+    const rejection = (code: string, message: string) => ({
+      kind: "ModelError",
+      detail: { code, message },
+    });
+    /** What the backend answers when no download of the model is running. */
+    const nothingToCancel = rejection("NotFound", "No active download for model 'base'");
+    const downloading = () =>
+      useModelStore.setState({
+        downloadProgress: {
+          base: { modelId: "base", bytesDownloaded: 50, totalBytes: 100, percentage: 50 },
+        },
+      });
+
+    it("shows no error for a second cancel that follows at once", async () => {
+      downloading();
+      mockInvoke.mockResolvedValueOnce(undefined).mockRejectedValueOnce(nothingToCancel);
+      const { cancelDownload } = useModelStore.getState();
+
+      await Promise.all([cancelDownload("base"), cancelDownload("base")]);
+
+      expect(useModelStore.getState().error).toBeNull();
+      expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
+    });
+
+    it("drops the progress of a download it finds gone, but reports other failures", async () => {
+      downloading();
+      mockInvoke.mockRejectedValueOnce(rejection("DownloadFailed", "Could not stop the download"));
+
+      await useModelStore.getState().cancelDownload("base");
+
+      expect(useModelStore.getState().error).toBe("Could not stop the download");
+      expect(useModelStore.getState().downloadProgress).toHaveProperty("base");
+
+      useModelStore.setState({ error: null });
+      mockInvoke.mockRejectedValueOnce(nothingToCancel);
+      await useModelStore.getState().cancelDownload("base");
+
+      expect(useModelStore.getState().error).toBeNull();
+      expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
+    });
   });
 
   describe("deleteModel", () => {

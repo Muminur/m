@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, readyModel, test, whisperModel } from "../fixtures/tauri";
+import { appError, expect, readyModel, test, whisperModel } from "../fixtures/tauri";
 
 const card = (page: Page, name: string) =>
   page.getByRole("main").locator(".grid > div").filter({ hasText: name });
@@ -43,4 +43,33 @@ test("downloads a model, showing progress, and makes it the default", async ({ p
 
   await expect(tiny.getByRole("button", { name: "Default model" })).toBeDisabled();
   expect(tauri.callsTo("set_default_model")).toEqual([{ modelId: "tiny.en" }]);
+});
+
+test("cancelling a download twice in a row shows no error", async ({ page, tauri }) => {
+  // The first cancel answers once the download has stopped; the second finds none.
+  let stopped: (() => void) | undefined;
+  tauri.on("cancel_model_download", () => {
+    if (stopped) {
+      throw appError("ModelError", "NotFound", "No active download for model 'tiny.en'");
+    }
+    return new Promise<null>((resolve) => (stopped = () => resolve(null)));
+  });
+  await page.goto("/models");
+  const tiny = card(page, "Tiny (English)");
+  await tiny.getByRole("button", { name: "Download" }).click();
+  await tauri.emit("model:download-progress", {
+    modelId: "tiny.en",
+    bytesDownloaded: 1,
+    totalBytes: 2,
+    percentage: 0.5,
+  });
+
+  const cancel = tiny.getByRole("button", { name: "Cancel" });
+  await cancel.click();
+  await cancel.click();
+  await expect.poll(() => tauri.callsTo("cancel_model_download").length).toBe(2);
+  stopped!();
+
+  await expect(tiny.getByRole("button", { name: "Download" })).toBeVisible();
+  await expect(page.getByText(/No active download/)).toHaveCount(0);
 });
