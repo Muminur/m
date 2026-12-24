@@ -24,6 +24,30 @@ pub fn is_supported_format(path: &Path) -> bool {
     )
 }
 
+/// Refuse a path whose name does not say it is audio that can be decoded.
+pub fn ensure_supported_format(path: &Path) -> Result<(), AppError> {
+    if is_supported_format(path) {
+        return Ok(());
+    }
+    Err(AppError::AudioError {
+        code: AudioErrorCode::UnsupportedFormat,
+        message: format!(
+            "Unsupported audio format: {:?}. Supported: mp3, wav, m4a, flac, ogg, oga",
+            path.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("unknown")
+        ),
+    })
+}
+
+/// [`ensure_supported_format`] for a file that is about to be given out. The
+/// file the path resolves to must pass as well: a link with an audio name may
+/// point anywhere.
+pub fn ensure_supported_audio_file(path: &Path) -> Result<(), AppError> {
+    ensure_supported_format(path)?;
+    ensure_supported_format(&std::fs::canonicalize(path)?)
+}
+
 pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::DecoderOptions;
@@ -33,17 +57,7 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
 
-    if !is_supported_format(path) {
-        return Err(AppError::AudioError {
-            code: AudioErrorCode::UnsupportedFormat,
-            message: format!(
-                "Unsupported audio format: {:?}. Supported: mp3, wav, m4a, flac, ogg, oga",
-                path.extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("unknown")
-            ),
-        });
-    }
+    ensure_supported_format(path)?;
 
     let file = std::fs::File::open(path).map_err(|e| AppError::AudioError {
         code: AudioErrorCode::DecodeFailure,

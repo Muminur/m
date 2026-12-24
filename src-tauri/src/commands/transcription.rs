@@ -1,3 +1,4 @@
+use crate::audio::decode;
 use crate::database::undo::{self, UndoManager};
 use crate::database::{segments, transcripts, Database};
 use crate::error::{AppError, StorageErrorCode};
@@ -221,7 +222,8 @@ fn audio_unavailable(message: String) -> AppError {
 }
 
 /// The audio file stored for a transcript. An unknown transcript, one without
-/// audio and a stored path that is not a file are each refused.
+/// audio, a stored path that is not a file and a file that is not audio are each
+/// refused: the webview chose the path.
 fn transcript_audio_file(db: &Database, transcript_id: &str) -> Result<PathBuf, AppError> {
     // The database lock ends with this statement: a sleeping or network drive
     // can take seconds to answer the look at the file below.
@@ -239,6 +241,7 @@ fn transcript_audio_file(db: &Database, transcript_id: &str) -> Result<PathBuf, 
             path.display()
         )));
     }
+    decode::ensure_supported_audio_file(&path)?;
     Ok(path)
 }
 
@@ -486,6 +489,39 @@ mod tests {
         let refusal = audio_refusal(&db, &id);
 
         assert!(refusal.contains("missing or not a file"), "{refusal}");
+    }
+
+    /// The stored path was chosen by the webview, and access to it would last
+    /// until the app quits.
+    #[test]
+    fn file_that_is_not_audio_gets_no_access() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["id_rsa", "notes.txt"] {
+            let secret = folder.path().join(name);
+            std::fs::write(&secret, b"secret").unwrap();
+            let (db, id) = database_with_audio(secret.to_str());
+
+            let refusal = audio_refusal(&db, &id);
+
+            assert!(refusal.contains("Unsupported audio format"), "{refusal}");
+        }
+    }
+
+    /// Access is given to the file a link points to, whatever the link is named.
+    /// Unix only: Windows lets few accounts create such a link.
+    #[cfg(unix)]
+    #[test]
+    fn link_named_like_audio_to_another_file_gets_no_access() {
+        let folder = tempfile::tempdir().unwrap();
+        let secret = folder.path().join("id_rsa");
+        std::fs::write(&secret, b"secret").unwrap();
+        let link = folder.path().join("talk.wav");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        let (db, id) = database_with_audio(link.to_str());
+
+        let refusal = audio_refusal(&db, &id);
+
+        assert!(refusal.contains("Unsupported audio format"), "{refusal}");
     }
 
     /// The frontend has no error code to go by: it tells a transcript that does

@@ -101,6 +101,83 @@ pub struct TranscriptionCancelledEvent {
     pub segments_saved: usize,
 }
 
+/// What a job has in hand before its worker thread starts.
+#[derive(Debug)]
+struct PreparedJob {
+    slot: JobSlot,
+    transcript_id: String,
+    /// Whether this job made the transcript row, so that a failure removes it.
+    created_transcript: bool,
+}
+
+/// Claim the slot and record the job in the database. Nothing here needs the
+/// window, so it is tested directly. Any early return frees the slot again.
+fn prepare_job(
+    manager: &Arc<TranscriptionManager>,
+    model_manager: &ModelManager,
+    db: &Database,
+    audio_path: &str,
+    model_id: &str,
+    language: Option<&str>,
+    existing_transcript_id: Option<String>,
+) -> Result<PreparedJob, AppError> {
+    // Only one job at a time.
+    let slot = manager.try_reserve(model_id)?;
+
+    // Validate model is available on disk
+    if !model_manager.is_downloaded(model_id) {
+        return Err(AppError::ModelError {
+            code: crate::error::ModelErrorCode::NotFound,
+            message: format!("Model '{}' is not downloaded", model_id),
+        });
+    }
+
+    // The path comes from the webview and stays on the transcript, from where
+    // the player may open it: nothing but audio is stored.
+    decode::ensure_supported_format(std::path::Path::new(audio_path))?;
+
+    // Either reuse an existing placeholder transcript (e.g. created by
+    // recording-stop) or create a fresh row so the UI can navigate to it.
+    let created_transcript = existing_transcript_id.is_none();
+    let language = explicit_language(language);
+    let transcript_id = if let Some(existing_id) = existing_transcript_id {
+        let conn = db.get()?;
+        transcripts::attach_to_transcription(
+            &conn,
+            &existing_id,
+            model_id,
+            language,
+            Some(audio_path),
+        )?;
+        existing_id
+    } else {
+        let title = std::path::Path::new(audio_path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled")
+            .to_string();
+        let conn = db.get()?;
+        transcripts::insert(
+            &conn,
+            &transcripts::NewTranscript {
+                title,
+                duration_ms: None,
+                language: language.map(str::to_string),
+                model_id: Some(model_id.to_string()),
+                source_type: Some("file".to_string()),
+                source_url: None,
+                audio_path: Some(audio_path.to_string()),
+            },
+        )?
+    };
+
+    Ok(PreparedJob {
+        slot,
+        transcript_id,
+        created_transcript,
+    })
+}
+
 /// The one event that ends a job.
 #[derive(Debug, Clone)]
 pub enum TerminalEvent {
@@ -219,54 +296,22 @@ impl TranscriptionManager {
         model_manager: Arc<ModelManager>,
         existing_transcript_id: Option<String>,
     ) -> Result<(String, String), AppError> {
-        // Only one job at a time. Any early return below frees the slot again.
-        let slot = manager.try_reserve(&model_id)?;
-
-        // Validate model is available on disk
-        if !model_manager.is_downloaded(&model_id) {
-            return Err(AppError::ModelError {
-                code: crate::error::ModelErrorCode::NotFound,
-                message: format!("Model '{}' is not downloaded", model_id),
-            });
-        }
+        let PreparedJob {
+            slot,
+            transcript_id,
+            created_transcript,
+        } = prepare_job(
+            &manager,
+            &model_manager,
+            &db,
+            &audio_path,
+            &model_id,
+            params.language.as_deref(),
+            existing_transcript_id,
+        )?;
 
         let model_path = model_manager.model_path(&model_id);
         let audio_path_buf = std::path::PathBuf::from(&audio_path);
-
-        // Either reuse an existing placeholder transcript (e.g. created by
-        // recording-stop) or create a fresh row so the UI can navigate to it.
-        let created_transcript = existing_transcript_id.is_none();
-        let language = explicit_language(params.language.as_deref());
-        let transcript_id = if let Some(existing_id) = existing_transcript_id {
-            let conn = db.get()?;
-            transcripts::attach_to_transcription(
-                &conn,
-                &existing_id,
-                &model_id,
-                language,
-                Some(&audio_path),
-            )?;
-            existing_id
-        } else {
-            let title = audio_path_buf
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Untitled")
-                .to_string();
-            let conn = db.get()?;
-            transcripts::insert(
-                &conn,
-                &transcripts::NewTranscript {
-                    title,
-                    duration_ms: None,
-                    language: language.map(str::to_string),
-                    model_id: Some(model_id.clone()),
-                    source_type: Some("file".to_string()),
-                    source_url: None,
-                    audio_path: Some(audio_path.clone()),
-                },
-            )?
-        };
 
         let job_id = slot.job_id.clone();
         let thread_transcript_id = transcript_id.clone();
@@ -1002,6 +1047,55 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM transcripts", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 1, "the failed save must not leave a transcript");
+    }
+
+    // ── Job start ─────────────────────────────────────────────────────────────
+
+    /// The webview chooses the path and the player may open it later, so a
+    /// path that does not name an audio file is never stored.
+    #[test]
+    fn refused_start_stores_nothing_and_frees_the_slot() {
+        let db = test_db();
+        let existing = insert_transcript(&db);
+        let models = tempfile::tempdir().unwrap();
+        std::fs::write(models.path().join("base.bin"), b"model").unwrap();
+        let model_manager = ModelManager::new(models.path().to_path_buf());
+        let m = Arc::new(TranscriptionManager::new());
+        let start = |path: &str, existing_id: Option<String>| {
+            prepare_job(&m, &model_manager, &db, path, "base", None, existing_id)
+        };
+
+        for path in ["/home/me/.ssh/id_rsa", "/home/me/notes.txt"] {
+            for existing_id in [Some(existing.clone()), None] {
+                let refusal = start(path, existing_id).map(|job| job.transcript_id);
+                assert!(
+                    matches!(
+                        refusal,
+                        Err(AppError::AudioError {
+                            code: crate::error::AudioErrorCode::UnsupportedFormat,
+                            ..
+                        })
+                    ),
+                    "{path}: {refusal:?}"
+                );
+                assert!(!m.is_running(), "the slot was not freed");
+            }
+        }
+        assert_eq!(stored(&db, &existing).unwrap().audio_path, None);
+        let count: i64 = db
+            .get()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM transcripts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "a refused start left a transcript behind");
+
+        // An audio file is attached as before.
+        let job = start("/recordings/take.wav", Some(existing.clone())).unwrap();
+        assert_eq!(job.transcript_id, existing);
+        assert_eq!(
+            stored(&db, &existing).unwrap().audio_path.as_deref(),
+            Some("/recordings/take.wav")
+        );
     }
 
     // ── Job end ───────────────────────────────────────────────────────────────
