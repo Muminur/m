@@ -47,11 +47,12 @@ interface TranscriptionErrorEvent {
 
 interface QueuedFile extends WatchFileDetectedEvent {
   key: string;
+  /** The user has been told that another model stands in for this file. */
+  fallbackReported?: boolean;
 }
 
 interface ActiveWatchJob {
   jobId: string;
-  transcriptId: string;
   file: QueuedFile;
 }
 
@@ -207,7 +208,9 @@ async function processNext(): Promise<void> {
       throw new Error(i18n.t("watch_folders.no_model_downloaded"));
     }
 
-    if (folder.modelId && folder.modelId !== model.id) {
+    // Once per file: a busy slot brings this file back here on every retry.
+    if (folder.modelId && folder.modelId !== model.id && !file.fallbackReported) {
+      file.fallbackReported = true;
       toast.info(
         i18n.t("watch_folders.model_fallback", {
           configuredModel: folder.modelId,
@@ -238,7 +241,6 @@ async function processNext(): Promise<void> {
     queue.shift();
     activeJob = {
       jobId: result.jobId,
-      transcriptId: result.transcriptId,
       file,
     };
     toast.info(
@@ -304,6 +306,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
   activeJob = null;
   queuedPaths.delete(finished.file.key);
 
+  // A failed or cancelled job leaves no transcript to link the event to.
   if (terminal.kind === "complete") {
     void updateWatchEvent(finished.file.eventId, "transcribed", terminal.payload.transcriptId);
     toast.success(
@@ -318,7 +321,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
     void updateWatchEvent(
       finished.file.eventId,
       "failed",
-      finished.transcriptId,
+      undefined,
       i18n.t("watch_folders.transcription_cancelled")
     );
     toast.info(
@@ -330,12 +333,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
       }
     );
   } else {
-    void updateWatchEvent(
-      finished.file.eventId,
-      "failed",
-      finished.transcriptId,
-      terminal.payload.error
-    );
+    void updateWatchEvent(finished.file.eventId, "failed", undefined, terminal.payload.error);
     toast.error(
       i18n.t("watch_folders.transcription_failed", {
         file: displayName(finished.file),

@@ -388,4 +388,77 @@ describe("watchFolderBridge", () => {
     );
     dispose();
   });
+
+  it("shows the fallback-model toast once per file, not once per busy retry", async () => {
+    vi.useFakeTimers();
+    let busy = true;
+    let jobCount = 0;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_models") return Promise.resolve([baseModel]);
+      if (command !== "transcribe_file") return Promise.resolve(undefined);
+      if (busy) return Promise.reject("A transcription job is already running");
+      jobCount += 1;
+      return Promise.resolve({ jobId: `job-${jobCount}`, transcriptId: `transcript-${jobCount}` });
+    });
+    const fallbackToasts = () =>
+      toastInfo.mock.calls.filter(([message]) => String(message).includes("is unavailable"));
+    const attempts = () =>
+      invokeMock.mock.calls.filter(([command]) => command === "transcribe_file").length;
+    const { initWatchFolderBridge } = await import("../watchFolderBridge");
+    const dispose = await initWatchFolderBridge();
+
+    for (const name of ["one.wav", "two.wav"]) {
+      await emit("watch:file-detected", {
+        folderPath: "/watched",
+        filePath: `/watched/${name}`,
+        fileName: name,
+        status: "detected",
+      });
+    }
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(attempts()).toBeGreaterThan(2);
+    expect(fallbackToasts()).toHaveLength(1);
+
+    busy = false;
+    await emit("transcription:complete", { jobId: "other-job", transcriptId: "other" });
+    await vi.advanceTimersByTimeAsync(100);
+    await emit("transcription:complete", { jobId: "job-1", transcriptId: "transcript-1" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The second file is told about its own fallback.
+    expect(jobCount).toBe(2);
+    expect(fallbackToasts()).toHaveLength(2);
+    dispose();
+  });
+
+  it.each([
+    ["transcription:error", { error: "decoder failed" }],
+    ["transcription:cancelled", {}],
+  ])("records no transcript id for the watch event after %s", async (event, extra) => {
+    const { initWatchFolderBridge } = await import("../watchFolderBridge");
+    const dispose = await initWatchFolderBridge();
+
+    await emit("watch:file-detected", {
+      eventId: "event-1",
+      folderPath: "/watched",
+      filePath: "/watched/broken.wav",
+      fileName: "broken.wav",
+      status: "detected",
+    });
+    await vi.waitFor(() => {
+      expect(toastInfo).toHaveBeenCalledWith(
+        expect.stringContaining("Transcribing broken.wav"),
+        expect.any(Object)
+      );
+    });
+    await emit(event, { jobId: "job-1", transcriptId: "transcript-1", ...extra });
+
+    expect(invokeMock).toHaveBeenCalledWith("update_watch_folder_event_status", {
+      eventId: "event-1",
+      status: "failed",
+      transcriptId: null,
+      errorMessage: expect.any(String),
+    });
+    dispose();
+  });
 });
