@@ -520,4 +520,40 @@ mod tests {
             .iter()
             .any(|window| window == "float"));
     }
+
+    /// The names of the permissions a capability grants.
+    fn permissions(capability: &serde_json::Value) -> Vec<&str> {
+        capability["permissions"]
+            .as_array()
+            .expect("capability permissions must be an array")
+            .iter()
+            .map(|permission| {
+                permission
+                    .as_str()
+                    .or_else(|| permission["identifier"].as_str())
+                    .expect("a permission is a name or has an identifier")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn both_windows_may_start_dragging() {
+        // Without this permission `data-tauri-drag-region` does nothing.
+        for (window, json) in [
+            ("main", include_str!("../capabilities/default.json")),
+            (
+                "float",
+                include_str!("../capabilities/floating-recorder.json"),
+            ),
+        ] {
+            let capability: serde_json::Value =
+                serde_json::from_str(json).expect("a capability must be valid JSON");
+            let windows = capability["windows"].as_array().expect("an array");
+            assert!(windows.iter().any(|label| label == window), "{window}");
+            assert!(
+                permissions(&capability).contains(&"core:window:allow-start-dragging"),
+                "the {window} window cannot be dragged"
+            );
+        }
+    }
 }
