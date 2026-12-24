@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   unlisteners: new Map<string, ReturnType<typeof vi.fn>>(),
   toastError: vi.fn(),
   toastInfo: vi.fn(),
+  toastWarning: vi.fn(),
   start: vi.fn(),
   finish: vi.fn(),
   loadTranscript: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("sonner", () => ({
   toast: {
     error: (...args: unknown[]) => mocks.toastError(...args),
     info: (...args: unknown[]) => mocks.toastInfo(...args),
+    warning: (...args: unknown[]) => mocks.toastWarning(...args),
   },
 }));
 
@@ -72,6 +74,7 @@ describe("recording auto-transcription", () => {
     mocks.unlisteners.clear();
     mocks.toastError.mockReset();
     mocks.toastInfo.mockReset();
+    mocks.toastWarning.mockReset();
     mocks.start.mockReset();
     mocks.finish.mockReset();
     mocks.loadTranscript.mockReset().mockResolvedValue(undefined);
@@ -114,7 +117,7 @@ describe("recording auto-transcription", () => {
       ([command]) => command === "transcribe_file"
     );
     const transcribeCallOrder = mocks.invoke.mock.invocationCallOrder[transcribeCall];
-    expect(mocks.listen).toHaveBeenCalledTimes(3);
+    expect(mocks.listen).toHaveBeenCalledTimes(4);
     for (const listenerCallOrder of mocks.listen.mock.invocationCallOrder) {
       expect(listenerCallOrder).toBeLessThan(transcribeCallOrder);
     }
@@ -226,24 +229,26 @@ describe("recording auto-transcription", () => {
     }
   });
 
-  it("times out safely and removes every listener without reacting later", async () => {
+  it("keeps its listeners through a long silence and handles a late completion", async () => {
     vi.useFakeTimers();
     await startTranscriptionInBackground("/tmp/stalled.wav", "transcript-1");
-    const completionCallback = mocks.listeners.get("transcription:complete");
 
-    vi.advanceTimersByTime(5 * 60 * 1000);
+    vi.advanceTimersByTime(60 * 60 * 1000);
+
+    expect(mocks.toastWarning).toHaveBeenCalledOnce();
+    expect(mocks.finish).not.toHaveBeenCalled();
+    for (const unlisten of mocks.unlisteners.values()) {
+      expect(unlisten).not.toHaveBeenCalled();
+    }
+
+    emit("transcription:complete", { jobId: "job-1", transcriptId: "transcript-1" });
+    vi.runAllTimers();
 
     expect(mocks.finish).toHaveBeenCalledOnce();
+    expect(mocks.loadTranscript).toHaveBeenCalledWith("transcript-1");
     for (const unlisten of mocks.unlisteners.values()) {
       expect(unlisten).toHaveBeenCalledOnce();
     }
-
-    completionCallback?.({
-      payload: { jobId: "job-1", transcriptId: "transcript-1" },
-    });
-    vi.runAllTimers();
-    expect(mocks.finish).toHaveBeenCalledOnce();
-    expect(mocks.loadTranscript).not.toHaveBeenCalled();
   });
 
   it("removes partially installed listeners if listener setup fails", async () => {

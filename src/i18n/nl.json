@@ -228,7 +228,8 @@
     "youtube_ready": "{{title}} is gedownload en kan worden getranscribeerd.",
     "open_transcribe": "Naar transcriberen",
     "youtube_failed": "YouTube-import mislukt: {{error}}",
-    "cancelling": "Annuleren…"
+    "cancelling": "Annuleren…",
+    "stalled": "De transcriptie meldt al {{minutes}} minuten geen voortgang. Mogelijk loopt ze nog."
   },
   "export": {
     "title": "Exporteren",

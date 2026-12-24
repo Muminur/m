@@ -68,6 +68,11 @@ const calls = (command: string) =>
   mocks.invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
+const minutes = (count: number) => vi.advanceTimersByTimeAsync(count * 60_000);
+const progress = (jobId: string) => emit("transcription:progress", { jobId, progress: 0.5 });
+
+const listenerCount = () =>
+  [...listeners.values()].reduce((total, handlers) => total + handlers.size, 0);
 
 /** A fresh copy of the flow and the stores it uses (the flow keeps module state). */
 async function load() {
@@ -76,7 +81,12 @@ async function load() {
   await i18n.changeLanguage("en");
   const { startTranscriptionInBackground } = await import("../autoTranscribe");
   const { useTranscriptStore } = await import("@/stores/transcriptStore");
-  return { start: startTranscriptionInBackground, transcripts: useTranscriptStore };
+  const { useTranscribingStore } = await import("@/stores/transcribingStore");
+  return {
+    start: startTranscriptionInBackground,
+    transcripts: useTranscriptStore,
+    transcribing: useTranscribingStore,
+  };
 }
 
 const openTranscript = (id: string) => ({
@@ -125,5 +135,56 @@ describe("background transcription", () => {
     await flush();
 
     expect(calls("get_transcript")).toEqual([{ id: "rec-a" }]);
+  });
+
+  it("long_job_with_progress_is_not_abandoned", async () => {
+    const app = await load();
+    app.transcripts.setState(openTranscript("rec-a"));
+    await app.start("/rec/a.wav", "rec-a");
+
+    for (let minute = 0; minute < 45; minute += 1) {
+      await minutes(1);
+      progress("job-1");
+    }
+
+    expect(app.transcribing.getState().pending).toHaveProperty("rec-a");
+    expect(mocks.toast.warning).not.toHaveBeenCalled();
+
+    end("complete", "job-1", "rec-a");
+    await minutes(30);
+
+    expect(app.transcribing.getState().pending).toEqual({});
+    expect(calls("get_transcript")).toEqual([{ id: "rec-a" }]);
+    expect(mocks.toast.warning).not.toHaveBeenCalled();
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("says once that a job has made no progress for ten minutes, and still ends it", async () => {
+    const app = await load();
+    await app.start("/rec/a.wav", "rec-a");
+
+    await minutes(9);
+    progress("someone-elses-job");
+    expect(mocks.toast.warning).not.toHaveBeenCalled();
+    await minutes(1);
+
+    expect(mocks.toast.warning).toHaveBeenCalledExactlyOnceWith(
+      "No progress from the transcription for 10 minutes. It may still be running.",
+      expect.anything()
+    );
+    progress("job-1");
+    await minutes(30);
+    expect(mocks.toast.warning).toHaveBeenCalledTimes(1);
+    expect(app.transcribing.getState().pending).toHaveProperty("rec-a");
+
+    end("error", "job-1", "rec-a");
+    await flush();
+
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      "Transcription failed: Inference failed",
+      expect.anything()
+    );
+    expect(app.transcribing.getState().pending).toEqual({});
+    expect(listenerCount()).toBe(0);
   });
 });

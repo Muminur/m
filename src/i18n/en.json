@@ -228,7 +228,8 @@
     "youtube_ready": "Downloaded {{title}}. It is ready to transcribe.",
     "open_transcribe": "Open Transcribe",
     "youtube_failed": "YouTube import failed: {{error}}",
-    "cancelling": "Cancelling…"
+    "cancelling": "Cancelling…",
+    "stalled": "No progress from the transcription for {{minutes}} minutes. It may still be running."
   },
   "export": {
     "title": "Export",

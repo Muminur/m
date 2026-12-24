@@ -228,7 +228,8 @@
     "youtube_ready": "{{title}} wurde heruntergeladen und kann transkribiert werden.",
     "open_transcribe": "Zur Transkription",
     "youtube_failed": "YouTube-Import fehlgeschlagen: {{error}}",
-    "cancelling": "Wird abgebrochen…"
+    "cancelling": "Wird abgebrochen…",
+    "stalled": "Die Transkription meldet seit {{minutes}} Minuten keinen Fortschritt. Möglicherweise läuft sie noch."
   },
   "export": {
     "title": "Exportieren",

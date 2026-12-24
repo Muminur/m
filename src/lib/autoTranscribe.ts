@@ -5,6 +5,7 @@ import type { WhisperModel } from "./types";
 import { formatError } from "./formatError";
 import { useTranscriptStore } from "@/stores/transcriptStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
+import i18n from "@/i18n";
 
 interface TranscribeFileResult {
   jobId: string;
@@ -37,7 +38,8 @@ interface TerminalMonitor {
   dispose: () => void;
 }
 
-const TRANSCRIPTION_TIMEOUT_MS = 5 * 60 * 1000;
+/** How long a running job may report no progress before the user is told. */
+const STALL_MINUTES = 10;
 const MAX_EARLY_TERMINALS = 32;
 
 /**
@@ -137,12 +139,16 @@ export async function startTranscriptionInBackground(
  * Track the terminal events for one recording transcription. Events emitted
  * before `transcribe_file` returns are retained briefly and replayed only if
  * their job and transcript IDs match the command result.
+ *
+ * A long silence is reported but ends nothing: the job may well still be
+ * running, and its end must still be handled.
  */
 async function attachTerminalMonitor(existingTranscriptId: string): Promise<TerminalMonitor> {
   const unlisteners: UnlistenFn[] = [];
   const earlyTerminals = new Map<string, TerminalEvent>();
   let boundResult: TranscribeFileResult | null = null;
-  let timeout: ReturnType<typeof setTimeout> | null = null;
+  let stallTimer: ReturnType<typeof setTimeout> | null = null;
+  let stallReported = false;
   let settled = false;
 
   const clearPending = () => {
@@ -153,11 +159,27 @@ async function attachTerminalMonitor(existingTranscriptId: string): Promise<Term
     }
   };
 
+  const stopStallTimer = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = null;
+  };
+
+  const restartStallTimer = () => {
+    if (settled || stallReported) return;
+    stopStallTimer();
+    stallTimer = setTimeout(
+      () => {
+        stallReported = true;
+        toast.warning(i18n.t("transcription_jobs.stalled", { minutes: STALL_MINUTES }), {
+          duration: 15000,
+        });
+      },
+      STALL_MINUTES * 60 * 1000
+    );
+  };
+
   const cleanup = () => {
-    if (timeout) {
-      clearTimeout(timeout);
-      timeout = null;
-    }
+    stopStallTimer();
     earlyTerminals.clear();
     for (const unlisten of unlisteners.splice(0)) {
       try {
@@ -242,12 +264,15 @@ async function attachTerminalMonitor(existingTranscriptId: string): Promise<Term
         receive({ kind: "cancelled", payload: event.payload });
       })
     );
+    unlisteners.push(
+      await listen<{ jobId: string }>("transcription:progress", (event) => {
+        if (event.payload.jobId === boundResult?.jobId) restartStallTimer();
+      })
+    );
   } catch (error) {
     cleanup();
     throw error;
   }
-
-  timeout = setTimeout(() => settle(), TRANSCRIPTION_TIMEOUT_MS);
 
   return {
     bind: (result) => {
@@ -256,6 +281,7 @@ async function attachTerminalMonitor(existingTranscriptId: string): Promise<Term
       const earlyTerminal = earlyTerminals.get(result.jobId);
       earlyTerminals.clear();
       if (earlyTerminal && matchesBoundJob(earlyTerminal)) settle(earlyTerminal);
+      else restartStallTimer();
     },
     dispose: () => settle(),
   };
