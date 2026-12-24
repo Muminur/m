@@ -1,5 +1,5 @@
 import { useEffect, useCallback, memo } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useLibraryStore } from "@/stores/libraryStore";
 import { useTranslation } from "react-i18next";
 import { formatDistanceToNow } from "date-fns";
@@ -20,6 +20,8 @@ export function LibraryList() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  // Opening a row keeps the query string, so the current view stays selected.
+  const { search } = useLocation();
   const { t } = useTranslation();
   const transcripts = useLibraryStore((s) => s.transcripts);
   const total = useLibraryStore((s) => s.total);
@@ -57,8 +59,8 @@ export function LibraryList() {
   }, [loadTranscripts, sort, filterParam]);
 
   const handleSelectTranscript = useCallback(
-    (transcriptId: string) => navigate(`/library/${transcriptId}`),
-    [navigate]
+    (transcriptId: string) => navigate({ pathname: `/library/${transcriptId}`, search }),
+    [navigate, search]
   );
 
   const handlePermanentDelete = useCallback(
@@ -111,6 +113,7 @@ export function LibraryList() {
             key={transcript.id}
             transcript={transcript}
             isSelected={transcript.id === id}
+            search={search}
             onSelect={handleSelectTranscript}
             onStar={starTranscript}
             onTrash={(transcriptId) => deleteTranscript(transcriptId)}
@@ -187,6 +190,7 @@ const MemoTranscriptRow = memo(TranscriptRow);
 function TranscriptRow({
   transcript,
   isSelected,
+  search,
   onSelect,
   onStar,
   onTrash,
@@ -195,6 +199,7 @@ function TranscriptRow({
 }: {
   transcript: Transcript;
   isSelected: boolean;
+  search: string;
   onSelect: (id: string) => void;
   onStar: (id: string) => Promise<void>;
   onTrash: (id: string) => Promise<void>;
@@ -220,7 +225,18 @@ function TranscriptRow({
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium truncate">{transcript.title}</span>
+          {transcript.isDeleted ? (
+            <span className="text-sm font-medium truncate">{transcript.title}</span>
+          ) : (
+            <Link
+              to={{ pathname: `/library/${transcript.id}`, search }}
+              // The row handles clicks too; one open must add one history entry.
+              onClick={(event) => event.stopPropagation()}
+              className="text-sm font-medium truncate"
+            >
+              {transcript.title}
+            </Link>
+          )}
           {transcript.isStarred && (
             <Star size={12} className="text-yellow-500 flex-none fill-current" />
           )}

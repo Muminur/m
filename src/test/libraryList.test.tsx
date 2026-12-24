@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { LibraryList } from "@/components/library/LibraryList";
 import { useLibraryStore } from "@/stores/libraryStore";
@@ -232,5 +233,71 @@ describe("LibraryList load more", () => {
     fireEvent.click(screen.getByRole("button", { name: "library.load_more" }));
     expect(await screen.findByText("Transcript 3")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+function RouterProbe() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="location">{location.pathname + location.search}</output>
+      <button type="button" onClick={() => navigate(-1)}>
+        history back
+      </button>
+    </>
+  );
+}
+
+describe("LibraryList opening a transcript", () => {
+  const loadTranscripts = vi.fn();
+
+  function renderAt(url: string, transcripts: Transcript[]) {
+    loadTranscripts.mockReset();
+    useLibraryStore.setState({
+      ...realStore,
+      transcripts,
+      total: transcripts.length,
+      loadTranscripts,
+    });
+    return render(
+      <MemoryRouter initialEntries={[url]}>
+        <LibraryList />
+        <RouterProbe />
+      </MemoryRouter>
+    );
+  }
+
+  const currentLocation = () => screen.getByTestId("location").textContent;
+
+  it("opening a row keeps the current query string", () => {
+    renderAt("/library?filter=starred", [makeTranscript("1", { isStarred: true })]);
+
+    fireEvent.click(screen.getByText("Transcript 1"));
+
+    expect(currentLocation()).toBe("/library/1?filter=starred");
+    // Same view, so the list is not reloaded without the filter.
+    expect(useLibraryStore.getState().filter.isStarred).toBe(true);
+    expect(loadTranscripts).toHaveBeenCalledOnce();
+
+    // One open adds one history entry.
+    fireEvent.click(screen.getByRole("button", { name: "history back" }));
+    expect(currentLocation()).toBe("/library?filter=starred");
+  });
+
+  it("the row title is a link that opens the transcript from the keyboard", async () => {
+    const user = userEvent.setup();
+    renderAt("/library", [makeTranscript("1"), makeTranscript("2", { isDeleted: true })]);
+    const link = screen.getByRole("link", { name: "Transcript 1" });
+    // A trashed transcript cannot be opened, so it offers no link.
+    expect(screen.queryByRole("link", { name: "Transcript 2" })).not.toBeInTheDocument();
+
+    for (let presses = 0; presses < 10 && document.activeElement !== link; presses += 1) {
+      await user.tab();
+    }
+    expect(link).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(currentLocation()).toBe("/library/1");
   });
 });
