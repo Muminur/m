@@ -444,56 +444,60 @@ export function TranscriptDetail() {
         />
       )}
 
-      {/* Startup spinner: transcript exists but transcription job is still
-          warming up (no segments emitted yet). Replaced as soon as the first
-          streaming segment arrives. */}
-      {showStartupSpinner ? (
-        <div className="flex flex-col items-center justify-center flex-1 gap-3 text-muted-foreground">
-          <Loader2 size={28} className="animate-spin text-primary" />
-          <p className="text-sm">
-            {t("transcription.starting_with_model", "Transcribing with {{model}}…", {
-              model: pendingModel,
-            })}
-          </p>
-        </div>
-      ) : isQueued && displaySegments.length === 0 ? (
-        <div className="flex flex-col items-center justify-center flex-1 gap-3 px-6 text-center text-muted-foreground">
-          <Clock size={28} />
-          <p className="text-sm">
-            {t(
-              "transcription_jobs.queued",
-              "Another transcription is running. This one is queued and will start when it finishes."
+      {/* Takes what the header, player and find bar leave. Each view scrolls
+          inside it, so it and they must be able to shrink below their content. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* Startup spinner: transcript exists but transcription job is still
+            warming up (no segments emitted yet). Replaced as soon as the first
+            streaming segment arrives. */}
+        {showStartupSpinner ? (
+          <div className="flex flex-col items-center justify-center flex-1 gap-3 text-muted-foreground">
+            <Loader2 size={28} className="animate-spin text-primary" />
+            <p className="text-sm">
+              {t("transcription.starting_with_model", "Transcribing with {{model}}…", {
+                model: pendingModel,
+              })}
+            </p>
+          </div>
+        ) : isQueued && displaySegments.length === 0 ? (
+          <div className="flex flex-col items-center justify-center flex-1 gap-3 px-6 text-center text-muted-foreground">
+            <Clock size={28} />
+            <p className="text-sm">
+              {t(
+                "transcription_jobs.queued",
+                "Another transcription is running. This one is queued and will start when it finishes."
+              )}
+            </p>
+          </div>
+        ) : isTranscribing && streamingSegments.length > 0 ? (
+          <div className="min-h-0 flex-1 overflow-auto px-6 py-4 space-y-1">
+            {displaySegments.length === 0 && isTranscribing && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
+                <Loader2 size={14} className="animate-spin" />
+                <span>{t("transcription.waiting_for_segments", "Waiting for segments…")}</span>
+              </div>
             )}
-          </p>
-        </div>
-      ) : isTranscribing && streamingSegments.length > 0 ? (
-        <div className="flex-1 overflow-auto px-6 py-4 space-y-1">
-          {displaySegments.length === 0 && isTranscribing && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
-              <Loader2 size={14} className="animate-spin" />
-              <span>{t("transcription.waiting_for_segments", "Waiting for segments…")}</span>
-            </div>
-          )}
-          {streamingSegments.map((seg) => (
-            <SegmentRow key={seg.id} segment={seg} />
-          ))}
-          <div ref={bottomRef} />
-        </div>
-      ) : viewMode === "translated" ? (
-        <DualSubtitles
-          transcriptId={id!}
-          segments={displaySegments}
-          currentTimeMs={currentTimeMs}
-        />
-      ) : (
-        <TranscriptView
-          segments={displaySegments}
-          currentTimeMs={currentTimeMs}
-          onSeek={handleSeek}
-          activeFindMatch={activeFindMatch}
-          onSaveSegment={handleSaveSegment}
-        />
-      )}
+            {streamingSegments.map((seg) => (
+              <SegmentRow key={seg.id} segment={seg} />
+            ))}
+            <div ref={bottomRef} />
+          </div>
+        ) : viewMode === "translated" ? (
+          <DualSubtitles
+            transcriptId={id!}
+            segments={displaySegments}
+            currentTimeMs={currentTimeMs}
+          />
+        ) : (
+          <TranscriptView
+            segments={displaySegments}
+            currentTimeMs={currentTimeMs}
+            onSeek={handleSeek}
+            activeFindMatch={activeFindMatch}
+            onSaveSegment={handleSaveSegment}
+          />
+        )}
+      </div>
     </div>
   );
 }

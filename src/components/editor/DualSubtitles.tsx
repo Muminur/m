@@ -82,9 +82,9 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
   }, [segments, translations, hasTranslations]);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {/* Controls */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-none items-center gap-2">
         <Languages className="h-4 w-4 text-muted-foreground" />
         <select
           value={targetLang}
@@ -140,7 +140,7 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
 
       {/* Two-column table */}
       {!isTranslating && segments.length > 0 && (
-        <div className="overflow-auto rounded-md border border-border">
+        <div className="min-h-0 overflow-auto rounded-md border border-border">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/50">

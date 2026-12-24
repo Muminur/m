@@ -88,8 +88,8 @@ export function TranscriptView({
   }, [cancelEditing, draftText, editingSegmentId, isSaving, onSaveSegment, segments]);
 
   return (
-    <div className="flex flex-col h-full" onKeyDown={handleKeyDown} tabIndex={0}>
-      <div className="flex items-center justify-between px-4 py-2 border-b border-border">
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={handleKeyDown} tabIndex={0}>
+      <div className="flex flex-none items-center justify-between px-4 py-2 border-b border-border">
         <span className="text-xs text-muted-foreground">
           {segments.length} {t("transcription.segments", "segments")}
         </span>
@@ -101,7 +101,7 @@ export function TranscriptView({
           {compactMode ? <Eye size={14} /> : <EyeOff size={14} />}
         </button>
       </div>
-      <div className="flex-1 overflow-auto px-4 py-2 space-y-0.5">
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-2 space-y-0.5">
         {segments.map((seg) => (
           <SegmentLine
             key={seg.id}
