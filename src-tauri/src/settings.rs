@@ -116,13 +116,13 @@ impl Default for AppSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Recovery {
     /// The file did not hold settings. It was moved to `backup`, or left in
-    /// place if that failed, and the defaults are in use.
+    /// place if that failed, and the defaults are in use, offline.
     Corrupt {
         path: PathBuf,
         backup: Option<PathBuf>,
     },
     /// The file could not be read. It was left alone and the defaults are in
-    /// use.
+    /// use, offline.
     Unreadable { path: PathBuf, reason: String },
     /// The values of `fields` were not accepted and have been reset. The
     /// original file was copied to `backup`.
@@ -240,10 +240,8 @@ fn repair(stored: &Map<String, Value>) -> (AppSettings, Vec<String>) {
             _ => {}
         }
     }
-    let settings = serde_json::from_value(merged).unwrap_or_else(|_| AppSettings {
-        network_policy: NetworkPolicy::Offline,
-        ..AppSettings::default()
-    });
+    let settings =
+        serde_json::from_value(merged).unwrap_or_else(|_| AppSettings::offline_defaults());
     (settings, rejected)
 }
 
@@ -281,30 +279,55 @@ fn setting_label(field: &str) -> &str {
     }
 }
 
+/// Longest run of a folder that the notice puts on one line. The Windows dialog
+/// does not wrap a path: it cuts a long one off with "…".
+const NOTICE_LINE_CHARS: usize = 60;
+
+/// `file` as its name and then its folder, each on a line of its own, so that
+/// both can be read in full. A long folder continues on further lines, broken
+/// after a path separator.
+fn name_then_folder(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let folder = file.parent().unwrap_or(Path::new("")).display().to_string();
+    let mut message = format!("{name}\nin the folder\n");
+    let mut width = 0;
+    for part in folder.split_inclusive(std::path::is_separator) {
+        let length = part.chars().count();
+        if width > 0 && width + length > NOTICE_LINE_CHARS {
+            message.push('\n');
+            width = 0;
+        }
+        message.push_str(part);
+        width += length;
+    }
+    message
+}
+
 /// The text of the one-time notice about settings that had to be recovered.
 /// Plain English: it can appear before any interface language is known.
 fn recovery_message(recovery: &Recovery) -> String {
-    const NETWORK_RESET: &str = "This includes the network setting: internet access is allowed \
-        again. If you had chosen Offline or Local only, set it again in Settings.";
+    const OFFLINE: &str = "Network access is set to Offline, so that nothing is sent by mistake.";
+    const UNTIL_CHANGED: &str = "It stays Offline until you change it in Settings.";
     match recovery {
         Recovery::Corrupt { path, backup } => {
             let old_file = match backup {
-                Some(backup) => format!("The old file was kept here:\n{}", backup.display()),
+                Some(backup) => format!("The old file was kept as\n{}", name_then_folder(backup)),
                 None => format!(
-                    "The old file could not be moved, and changing a setting will replace it:\n{}",
-                    path.display()
+                    "The old file is still in place, and changing a setting will replace it:\n{}",
+                    name_then_folder(path)
                 ),
             };
             format!(
-                "WhisperDesk could not understand its settings file, so it is using the default \
-                 settings.\n\n{NETWORK_RESET}\n\n{old_file}"
+                "WhisperDesk could not read its settings file, so it is using the default \
+                 settings.\n\n{OFFLINE} {UNTIL_CHANGED}\n\n{old_file}"
             )
         }
         Recovery::Unreadable { path, reason } => format!(
-            "WhisperDesk could not open its settings file, so it is using the default settings \
-             for now.\n\n{NETWORK_RESET}\n\nThe file was not changed, but changing a setting will \
-             replace it:\n{}\n\nReason: {reason}",
-            path.display()
+            "WhisperDesk could not read its settings file, so it is using the default settings \
+             for now.\n\n{OFFLINE} It stays Offline until you change it in Settings or the file \
+             can be read at a later start.\n\nThe file was not changed, but changing a setting \
+             will replace it:\n{}\n\nReason: {reason}",
+            name_then_folder(path)
         ),
         Recovery::Reset { fields, backup } => {
             let labels: Vec<&str> = fields.iter().map(|field| setting_label(field)).collect();
@@ -313,15 +336,12 @@ fn recovery_message(recovery: &Recovery) -> String {
                 labels.join(", ")
             );
             if fields.iter().any(|field| field == "network_policy") {
-                message.push_str(
-                    "\n\nNetwork access is now Offline, so that nothing is sent by mistake. You \
-                     can change this in Settings.",
-                );
+                message.push_str(&format!("\n\n{OFFLINE} {UNTIL_CHANGED}"));
             }
             match backup {
                 Some(backup) => message.push_str(&format!(
-                    "\n\nA copy of the old file was kept here:\n{}",
-                    backup.display()
+                    "\n\nA copy of the old file was kept as\n{}",
+                    name_then_folder(backup)
                 )),
                 None => message.push_str("\n\nThe file itself was not changed."),
             }
@@ -364,12 +384,30 @@ impl AppSettings {
         self.save_to(&Self::settings_path(app)?)
     }
 
+    /// What the app runs on when its settings file cannot be used: the
+    /// defaults, but offline. What the file said about the network is not
+    /// known, and it may have been Offline.
+    fn offline_defaults() -> Self {
+        Self {
+            network_policy: NetworkPolicy::Offline,
+            ..Self::default()
+        }
+    }
+
     /// Read the settings at `path`. This never fails: whatever cannot be used
-    /// is replaced, and the returned [`Recovery`] says what happened.
+    /// is replaced, and the returned [`Recovery`] says what happened. Only a
+    /// start without a settings file allows network access by default.
     pub fn load_from(path: &Path) -> (Self, Option<Recovery>) {
         let bytes = match retry_while_busy(|| std::fs::read(path)) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // There is no file: a first start. With a plain file where the
+            // folder should be, Unix reports `NotADirectory` for that.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
                 let settings = Self::default();
                 settings.save_or_warn(path);
                 return (settings, None);
@@ -380,13 +418,13 @@ impl AppSettings {
                     path: path.to_path_buf(),
                     reason: error.to_string(),
                 };
-                return (Self::default(), Some(recovery));
+                return (Self::offline_defaults(), Some(recovery));
             }
         };
 
         match parse_object(&bytes) {
             Some(stored) => Self::from_stored(path, &stored),
-            None => Self::replace_corrupt(path),
+            None => Self::replace_corrupt(path, Self::save_to),
         }
     }
 
@@ -415,14 +453,30 @@ impl AppSettings {
     }
 
     /// Move a file that does not hold settings out of the way and start over.
-    fn replace_corrupt(path: &Path) -> (Self, Option<Recovery>) {
-        let settings = Self::default();
+    /// `save` is [`save_to`](Self::save_to), except in tests.
+    fn replace_corrupt(
+        path: &Path,
+        save: fn(&Self, &Path) -> Result<(), AppError>,
+    ) -> (Self, Option<Recovery>) {
+        let settings = Self::offline_defaults();
         let aside = backup_path(path, "corrupt");
         let backup = match retry_while_busy(|| std::fs::rename(path, &aside)) {
-            Ok(()) => {
-                settings.save_or_warn(path);
-                Some(aside)
-            }
+            Ok(()) => match save(&settings, path) {
+                Ok(()) => Some(aside),
+                Err(error) => {
+                    tracing::warn!(%error, "could not save the settings");
+                    // Without a file the next start would be taken for a first
+                    // one and allow network access. Put the old file back, so
+                    // that the next start recovers from it again.
+                    match retry_while_busy(|| std::fs::rename(&aside, path)) {
+                        Ok(()) => None,
+                        Err(error) => {
+                            tracing::error!(%error, "could not put the settings file back");
+                            Some(aside)
+                        }
+                    }
+                }
+            },
             Err(error) => {
                 tracing::warn!(%error, "could not move the corrupt settings file");
                 None
@@ -594,13 +648,21 @@ mod tests {
         }
     }
 
+    /// What the app runs on when its settings file could not be used.
+    fn recovered() -> Value {
+        as_json(&AppSettings {
+            network_policy: NetworkPolicy::Offline,
+            ..AppSettings::default()
+        })
+    }
+
     /// The backup of a corrupt file holds its bytes, and the next start is clean.
     fn assert_set_aside(content: &[u8]) {
         let (dir, path) = settings_file(content);
 
         let (settings, recovery) = AppSettings::load_from(&path);
 
-        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        assert_eq!(as_json(&settings), recovered(), "{content:?}");
         let Some(Recovery::Corrupt {
             backup: Some(backup),
             ..
@@ -613,7 +675,35 @@ mod tests {
         assert!(seconds.parse::<u64>().is_ok(), "{name}");
         assert_eq!(backup.parent(), Some(dir.path()));
         assert_eq!(std::fs::read(&backup).unwrap(), content);
-        assert_eq!(AppSettings::load_from(&path).1, None, "told only once");
+        let (again, recovery) = AppSettings::load_from(&path);
+        assert_eq!(recovery, None, "told only once");
+        assert_eq!(as_json(&again), recovered(), "still offline");
+    }
+
+    /// Moving the file aside and then failing to write a new one must not
+    /// leave the next start without a file, which would make it a first start.
+    #[test]
+    fn corrupt_file_stays_when_the_offline_settings_cannot_be_saved() {
+        let (dir, path) = settings_file(b"{\"theme\":");
+
+        let (settings, recovery) = AppSettings::replace_corrupt(&path, |_, _| {
+            Err(AppError::StorageError {
+                code: StorageErrorCode::IoError,
+                message: "disk full".into(),
+            })
+        });
+        let left = std::fs::read(&path).ok();
+        let files = file_names(dir.path());
+        let next_start = AppSettings::load_from(&path).0;
+
+        assert_eq!(as_json(&settings), recovered());
+        assert_eq!(next_start.network_policy, NetworkPolicy::Offline);
+        assert_eq!(left.as_deref(), Some(&b"{\"theme\":"[..]));
+        assert_eq!(files, ["settings.json"]);
+        assert!(
+            matches!(&recovery, Some(Recovery::Corrupt { backup: None, .. })),
+            "{recovery:?}"
+        );
     }
 
     #[test]
@@ -735,6 +825,7 @@ mod tests {
 
         assert_eq!(recovery, None);
         assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        assert_eq!(settings.network_policy, NetworkPolicy::AllowAll);
         let written: AppSettings =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(as_json(&written), as_json(&settings));
@@ -757,7 +848,7 @@ mod tests {
 
         let (settings, recovery) = AppSettings::load_from(&path);
 
-        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        assert_eq!(as_json(&settings), recovered());
         assert!(
             matches!(&recovery, Some(Recovery::Unreadable { .. })),
             "{recovery:?}"
@@ -913,7 +1004,7 @@ mod tests {
         let (settings, recovery) = AppSettings::load_from(&path);
 
         drop(held);
-        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        assert_eq!(as_json(&settings), recovered());
         assert!(
             matches!(&recovery, Some(Recovery::Corrupt { backup: None, .. })),
             "{recovery:?}"
@@ -922,18 +1013,31 @@ mod tests {
         assert_eq!(file_names(dir.path()), ["settings.json"]);
     }
 
+    /// Whether `line` is a line of `message` on its own.
+    fn has_line(message: &str, line: &str) -> bool {
+        message.lines().any(|found| found == line)
+    }
+
+    /// Whether `file` is given in full, its name and its folder each on a line
+    /// of their own.
+    fn names_file(message: &str, file: &Path) -> bool {
+        let name = file.file_name().unwrap().to_str().unwrap();
+        let folder = file.parent().unwrap().display().to_string();
+        has_line(message, name) && has_line(message, &folder)
+    }
+
     #[test]
     fn recovery_message_says_what_happened_and_where_the_old_file_is() {
-        let backup = PathBuf::from("config/settings.json.invalid-1");
-        let shown = backup.display().to_string();
+        let backup = PathBuf::from("config").join("settings.json.invalid-1");
 
         let message = recovery_message(&Recovery::Reset {
             fields: vec!["network_policy".into(), "theme".into()],
             backup: Some(backup.clone()),
         });
-        for part in ["Network access", "Theme", "Offline", &shown] {
+        for part in ["Network access", "Theme", "Offline"] {
             assert!(message.contains(part), "{part} missing from: {message}");
         }
+        assert!(names_file(&message, &backup), "{message}");
 
         let message = recovery_message(&Recovery::Reset {
             fields: vec!["theme".into()],
@@ -942,19 +1046,122 @@ mod tests {
         assert!(!message.contains("Offline"), "{message}");
 
         let message = recovery_message(&Recovery::Corrupt {
-            path: PathBuf::from("config/settings.json"),
-            backup: Some(backup),
+            path: PathBuf::from("config").join("settings.json"),
+            backup: Some(backup.clone()),
         });
-        for part in ["default settings", "Offline", &shown] {
+        for part in ["default settings", "Offline"] {
             assert!(message.contains(part), "{part} missing from: {message}");
         }
+        assert!(names_file(&message, &backup), "{message}");
 
+        let path = PathBuf::from("config").join("settings.json");
         let message = recovery_message(&Recovery::Unreadable {
-            path: PathBuf::from("config/settings.json"),
+            path: path.clone(),
             reason: "access denied".into(),
         });
-        for part in ["default settings", "config/settings.json", "access denied"] {
+        for part in ["default settings", "access denied"] {
             assert!(message.contains(part), "{part} missing from: {message}");
         }
+        assert!(names_file(&message, &path), "{message}");
+    }
+
+    #[test]
+    fn unusable_file_leaves_the_app_offline_and_the_notice_says_so() {
+        let (_corrupt, truncated) = settings_file(br#"{"network_policy":"offline""#);
+        let dir = tempfile::tempdir().unwrap();
+        let unreadable = dir.path().join("settings.json");
+        std::fs::create_dir(&unreadable).unwrap();
+
+        for path in [truncated, unreadable] {
+            let (settings, recovery) = AppSettings::load_from(&path);
+
+            assert_eq!(settings.network_policy, NetworkPolicy::Offline);
+            let message = recovery_message(&recovery.expect("a notice"));
+            for part in [
+                "could not read its settings",
+                "default settings",
+                "Network access is set to Offline",
+                "in Settings",
+            ] {
+                assert!(message.contains(part), "{part} missing from: {message}");
+            }
+            assert!(!message.contains("allowed"), "{message}");
+        }
+    }
+
+    #[test]
+    fn notice_gives_every_file_as_a_name_and_a_folder() {
+        let folder: PathBuf = [
+            "home",
+            "Some One",
+            "AppData",
+            "Roaming",
+            "com.whisperdesk.app",
+        ]
+        .iter()
+        .collect();
+        let path = folder.join("settings.json");
+        let copy = folder.join("settings.json.corrupt-1798148000");
+
+        for (recovery, file) in [
+            (
+                Recovery::Corrupt {
+                    path: path.clone(),
+                    backup: Some(copy.clone()),
+                },
+                &copy,
+            ),
+            (
+                Recovery::Corrupt {
+                    path: path.clone(),
+                    backup: None,
+                },
+                &path,
+            ),
+            (
+                Recovery::Unreadable {
+                    path: path.clone(),
+                    reason: "access denied".into(),
+                },
+                &path,
+            ),
+            (
+                Recovery::Reset {
+                    fields: vec!["theme".into()],
+                    backup: Some(copy.clone()),
+                },
+                &copy,
+            ),
+        ] {
+            let message = recovery_message(&recovery);
+            assert!(names_file(&message, file), "{message}");
+        }
+    }
+
+    #[test]
+    fn notice_breaks_a_long_folder_between_its_parts() {
+        /// The Windows dialog showed a path of 75 characters in full and cut
+        /// one of 85 short.
+        const DIALOG_SHOWS_CHARS: usize = 75;
+        let folder: PathBuf = std::iter::repeat_n("a-rather-long-folder-name", 6).collect();
+
+        let message = recovery_message(&Recovery::Corrupt {
+            path: folder.join("settings.json"),
+            backup: Some(folder.join("settings.json.corrupt-1798148000")),
+        });
+
+        let lines: Vec<&str> = message.lines().collect();
+        assert!(
+            lines.iter().all(|line| {
+                !line.contains(std::path::MAIN_SEPARATOR)
+                    || line.chars().count() <= DIALOG_SHOWS_CHARS
+            }),
+            "{message}"
+        );
+        // Read on from line to line, they still spell the whole folder.
+        assert!(
+            lines.concat().contains(&folder.display().to_string()),
+            "{message}"
+        );
     }
 }
