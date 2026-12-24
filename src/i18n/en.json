@@ -221,7 +221,13 @@
     "settings_load_failed": "Could not load watch-folder settings"
   },
   "transcription_jobs": {
-    "busy": "Another transcription is running. Try again when it has finished."
+    "busy": "Another transcription is running. Try again when it has finished.",
+    "completed": "Finished transcribing {{file}}",
+    "open_transcript": "Open transcript",
+    "failed": "Could not transcribe {{file}}: {{error}}",
+    "youtube_ready": "Downloaded {{title}}. It is ready to transcribe.",
+    "open_transcribe": "Open Transcribe",
+    "youtube_failed": "YouTube import failed: {{error}}"
   },
   "export": {
     "title": "Export",

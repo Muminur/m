@@ -221,7 +221,13 @@
     "settings_load_failed": "Einstellungen für überwachte Ordner konnten nicht geladen werden"
   },
   "transcription_jobs": {
-    "busy": "Es läuft bereits eine andere Transkription. Versuchen Sie es erneut, sobald sie abgeschlossen ist."
+    "busy": "Es läuft bereits eine andere Transkription. Versuchen Sie es erneut, sobald sie abgeschlossen ist.",
+    "completed": "Transkription von {{file}} abgeschlossen",
+    "open_transcript": "Transkript öffnen",
+    "failed": "{{file}} konnte nicht transkribiert werden: {{error}}",
+    "youtube_ready": "{{title}} wurde heruntergeladen und kann transkribiert werden.",
+    "open_transcribe": "Zur Transkription",
+    "youtube_failed": "YouTube-Import fehlgeschlagen: {{error}}"
   },
   "export": {
     "title": "Exportieren",

@@ -259,7 +259,7 @@ function AppInner() {
   useEffect(() => {
     let cancelled = false;
     let unmount: (() => void) | null = null;
-    initTranscriptionJobBridge()
+    initTranscriptionJobBridge((path) => navigateRef.current(path))
       .then((dispose) => {
         if (cancelled) dispose();
         else unmount = dispose;

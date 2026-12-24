@@ -11,6 +11,7 @@ const newSurfaceSections = [
   "captions",
   "integrations",
   "watch_folders",
+  "transcription_jobs",
 ] as const;
 
 describe("new-surface translations", () => {

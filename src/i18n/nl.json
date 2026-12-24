@@ -221,7 +221,13 @@
     "settings_load_failed": "Instellingen voor gecontroleerde mappen konden niet worden geladen"
   },
   "transcription_jobs": {
-    "busy": "Er is al een andere transcriptie bezig. Probeer het opnieuw zodra die klaar is."
+    "busy": "Er is al een andere transcriptie bezig. Probeer het opnieuw zodra die klaar is.",
+    "completed": "Transcriptie van {{file}} voltooid",
+    "open_transcript": "Transcript openen",
+    "failed": "{{file}} kon niet worden getranscribeerd: {{error}}",
+    "youtube_ready": "{{title}} is gedownload en kan worden getranscribeerd.",
+    "open_transcribe": "Naar transcriberen",
+    "youtube_failed": "YouTube-import mislukt: {{error}}"
   },
   "export": {
     "title": "Exporteren",

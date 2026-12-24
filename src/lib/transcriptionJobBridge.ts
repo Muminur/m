@@ -1,11 +1,69 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useTranscriptionJobStore, type JobIds } from "@/stores/transcriptionJobStore";
+import { toast } from "sonner";
+import {
+  useTranscriptionJobStore,
+  type FileTranscriptionJob,
+  type JobIds,
+  type YouTubeImportJob,
+} from "@/stores/transcriptionJobStore";
+import { useTranscriptStore } from "@/stores/transcriptStore";
+import i18n from "@/i18n";
+
+export type NavigateFn = (path: string) => void;
+
+const TOAST_MS = 10_000;
 
 let consumers = 0;
 let initialization: Promise<void> | null = null;
 let unlisteners: UnlistenFn[] = [];
+let navigateTo: NavigateFn | null = null;
 
 const jobs = () => useTranscriptionJobStore.getState();
+
+function openAction(label: string, path: string) {
+  return navigateTo ? { label, onClick: () => navigateTo?.(path) } : undefined;
+}
+
+/**
+ * Report a job that ended while the Transcribe page was closed. A job that
+ * ends while it is open shows its result there.
+ */
+function announceFileJob(job: FileTranscriptionJob | null, before: FileTranscriptionJob | null) {
+  if (!job || job.watched || job.status === before?.status) return;
+  const file = job.fileName;
+
+  if (job.status === "complete") {
+    toast.success(i18n.t("transcription_jobs.completed", { file }), {
+      duration: TOAST_MS,
+      action: openAction(
+        i18n.t("transcription_jobs.open_transcript"),
+        `/library/${job.transcriptId}`
+      ),
+    });
+  } else if (job.status === "error") {
+    // The transcript page already reports a failure of the transcript it shows.
+    const shown = useTranscriptStore.getState().current?.transcript.id;
+    if (job.transcriptId && shown === job.transcriptId) return;
+    const error = job.rejectedBusy ? i18n.t("transcription_jobs.busy") : job.error;
+    // No action: the backend deletes the empty transcript of a failed job.
+    toast.error(i18n.t("transcription_jobs.failed", { file, error }), { duration: TOAST_MS });
+  }
+}
+
+function announceImport(download: YouTubeImportJob | null, before: YouTubeImportJob | null) {
+  if (!download || download.watched || download.status === before?.status) return;
+
+  if (download.status === "done") {
+    toast.success(i18n.t("transcription_jobs.youtube_ready", { title: download.title }), {
+      duration: TOAST_MS,
+      action: openAction(i18n.t("transcription_jobs.open_transcribe"), "/transcribe"),
+    });
+  } else if (download.status === "error") {
+    toast.error(i18n.t("transcription_jobs.youtube_failed", { error: download.error }), {
+      duration: TOAST_MS,
+    });
+  }
+}
 
 async function setupListeners(): Promise<void> {
   const created: UnlistenFn[] = [];
@@ -47,6 +105,12 @@ async function setupListeners(): Promise<void> {
     created.forEach((unlisten) => unlisten());
     throw error;
   }
+  created.push(
+    useTranscriptionJobStore.subscribe((state, previous) => {
+      announceFileJob(state.fileJob, previous.fileJob);
+      announceImport(state.youtubeImport, previous.youtubeImport);
+    })
+  );
   unlisteners = created;
 }
 
@@ -54,14 +118,17 @@ function teardown() {
   unlisteners.forEach((unlisten) => unlisten());
   unlisteners = [];
   initialization = null;
+  navigateTo = null;
 }
 
 /**
- * Follow file transcriptions and YouTube imports for the whole app. Callers
- * share one set of native listeners, which keeps React Strict Mode remounts
- * safe; the last dispose removes them.
+ * Follow file transcriptions and YouTube imports for the whole app, and report
+ * the ones that end while the Transcribe page is closed; `navigate` lets those
+ * reports link to the result. Callers share one set of native listeners, which
+ * keeps React Strict Mode remounts safe; the last dispose removes them.
  */
-export async function initTranscriptionJobBridge(): Promise<() => void> {
+export async function initTranscriptionJobBridge(navigate?: NavigateFn): Promise<() => void> {
+  if (navigate) navigateTo = navigate;
   consumers += 1;
   if (!initialization) {
     initialization = setupListeners().catch((error) => {

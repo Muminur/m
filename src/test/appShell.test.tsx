@@ -140,6 +140,26 @@ describe("App shell", () => {
     expect(listeners.get("transcription:progress")?.size).toBe(1);
   });
 
+  it("opens a finished transcript from the toast shown on another page", async () => {
+    await renderApp("/recording");
+    // The instances the freshly imported App uses.
+    const { toast } = await import("sonner");
+    const { useTranscriptionJobStore } = await import("@/stores/transcriptionJobStore");
+    invokeMock.mockResolvedValue({ jobId: "job-1", transcriptId: "tx-1" });
+    await act(async () => {
+      useTranscriptionJobStore.getState().selectFile({ path: "/a.wav", name: "a.wav" });
+      await useTranscriptionJobStore.getState().startFileJob("base", {} as never);
+    });
+
+    act(() => emit("transcription:complete", { jobId: "job-1", transcriptId: "tx-1" }));
+
+    const options = vi.mocked(toast.success).mock.calls[0]?.[1];
+    const action = options?.action as unknown as { onClick: () => void } | undefined;
+    expect(action).toBeDefined();
+    await act(async () => action?.onClick());
+    expect(screen.getByText("Transcript tx-1")).toBeInTheDocument();
+  });
+
   it("error_clears_on_navigation", async () => {
     // React and the boundary both log the thrown error.
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});

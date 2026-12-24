@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { toast } from "sonner";
 import { DropZone } from "@/components/transcription/DropZone";
 import { useModelStore } from "@/stores/modelStore";
 import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
@@ -20,6 +21,9 @@ vi.mock("@tauri-apps/api/event", () => ({
     return Promise.resolve(() => {});
   }),
   emit: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
@@ -143,6 +147,8 @@ describe("DropZone", () => {
 
   beforeEach(async () => {
     await i18n.changeLanguage("en");
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
     useTranscriptionJobStore.setState({
       selectedFile: null,
       fileJob: null,
@@ -495,6 +501,35 @@ describe("DropZone", () => {
 
       expect(screen.getByText("Transcription was cancelled.")).toBeInTheDocument();
       expect(currentPath()).toBe("/transcribe");
+    });
+  });
+
+  describe("toasts", () => {
+    it("says a job failed after the user left the page", async () => {
+      mockBackend();
+      const view = await openPage();
+      await startJob();
+      view.unmount();
+
+      emit("transcription:error", { ...IDS, error: "Inference failed" });
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "Could not transcribe long.wav: Inference failed",
+        expect.anything()
+      );
+    });
+
+    it("adds none while the page shows the result", async () => {
+      mockBackend();
+      await openPage();
+      await startJob();
+      emit("transcription:error", { ...IDS, error: "Inference failed" });
+      await startJob();
+      emit("transcription:complete", IDS);
+
+      await waitFor(() => expect(currentPath()).toBe("/library/tx-1"));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
     });
   });
 
