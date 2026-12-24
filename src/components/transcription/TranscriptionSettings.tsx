@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { WhisperModel } from "@/lib/types";
 import { TRANSCRIPTION_LANGUAGES } from "@/constants/transcriptionLanguages";
 import type { TranscriptionParams } from "./transcriptionParams";
+
+/** whisper.cpp runs at most eight decoders; the backend clamps to the same. */
+const MAX_BEAM_SIZE = 8;
 
 interface TranscriptionSettingsProps {
   params: TranscriptionParams;
@@ -22,6 +25,12 @@ export function TranscriptionSettings({
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const downloadedModels = models.filter((m) => m.isDownloaded);
+  const beamSize = Math.min(params.beamSize, MAX_BEAM_SIZE);
+
+  // Bring a larger value down, so that what is sent is what is shown.
+  useEffect(() => {
+    if (params.beamSize > MAX_BEAM_SIZE) onChange({ ...params, beamSize: MAX_BEAM_SIZE });
+  }, [params, onChange]);
 
   function update<K extends keyof TranscriptionParams>(key: K, value: TranscriptionParams[K]) {
     onChange({ ...params, [key]: value });
@@ -100,15 +109,13 @@ export function TranscriptionSettings({
               <input
                 type="range"
                 min={1}
-                max={10}
+                max={MAX_BEAM_SIZE}
                 step={1}
                 className="flex-1 accent-primary"
-                value={params.beamSize}
+                value={beamSize}
                 onChange={(e) => update("beamSize", Number(e.target.value))}
               />
-              <span className="text-xs text-muted-foreground w-4 text-right">
-                {params.beamSize}
-              </span>
+              <span className="text-xs text-muted-foreground w-4 text-right">{beamSize}</span>
             </div>
           </div>
 
