@@ -86,11 +86,13 @@ impl NetworkGuard {
     /// A guard for one destination. It shares this guard's policy, hands a
     /// redirect response back to the caller instead of following it and, when
     /// `pin` is given, connects that host name to those addresses without
-    /// looking it up again.
+    /// looking it up again. A pinned client never uses a proxy: a proxy looks
+    /// the name up itself, so the addresses that were checked would not be the
+    /// ones connected to.
     pub fn without_redirects(&self, pin: Option<(&str, &[SocketAddr])>) -> Result<Self, AppError> {
         let mut builder = client_builder().redirect(reqwest::redirect::Policy::none());
         if let Some((host, addresses)) = pin {
-            builder = builder.resolve_to_addrs(host, addresses);
+            builder = builder.resolve_to_addrs(host, addresses).no_proxy();
         }
         Ok(Self {
             client: build_client(builder)?,
@@ -486,6 +488,90 @@ mod tests {
         let response = guard.request(request).await.unwrap();
 
         assert!(response.status().is_success());
+    }
+
+    /// Holds the address to reach, in the process that
+    /// `a_pinned_client_uses_no_proxy` starts.
+    const PROXY_PROBE: &str = "WHISPERDESK_TEST_PROXY_PROBE";
+    const PROXY_STATUS: u16 = 418;
+
+    /// Answer every connection with `status`, for as long as the process runs.
+    fn serve_forever(status: u16) -> SocketAddr {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0u8; 1024]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+        address
+    }
+
+    /// A proxy would look the name up itself and connect to whatever it finds.
+    /// The environment is read when a client is built, and changing it here
+    /// would reach the other tests, so the requests run in a process of their
+    /// own.
+    #[test]
+    fn a_pinned_client_uses_no_proxy() {
+        let target = serve_forever(200);
+        let proxy = format!("http://{}", serve_forever(PROXY_STATUS));
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "network::guard::tests::proxy_probe",
+                "--nocapture",
+            ])
+            .env(PROXY_PROBE, target.to_string());
+        for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            child.env(name, &proxy);
+        }
+        for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
+            child.env_remove(name);
+        }
+
+        let output = child.output().unwrap();
+
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && said.contains("proxy probe ran"),
+            "{said}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// The other process of `a_pinned_client_uses_no_proxy`. In an ordinary test
+    /// run it does nothing.
+    #[tokio::test]
+    async fn proxy_probe() {
+        let Ok(target) = std::env::var(PROXY_PROBE) else {
+            return;
+        };
+        let target: SocketAddr = target.parse().unwrap();
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+
+        // Without a pin the proxy from the environment is in use.
+        let plain = guard.without_redirects(None).unwrap();
+        let request = plain.client().get(format!("http://{target}/"));
+        let response = plain.request(request).await.unwrap();
+        assert_eq!(response.status().as_u16(), PROXY_STATUS);
+
+        let pinned = guard
+            .without_redirects(Some(("pinned.test", &[target])))
+            .unwrap();
+        let request = pinned
+            .client()
+            .get(format!("http://pinned.test:{}/", target.port()));
+        let response = pinned.request(request).await.unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+
+        println!("proxy probe ran");
     }
 
     #[tokio::test]
