@@ -62,24 +62,100 @@ pub fn to_flores(code: &str) -> Option<&'static str> {
     }
 }
 
+/// Sentence ends in scripts that do not need a space between sentences
+/// (Bangla/Hindi danda, CJK, Arabic, Urdu).
+const SPACELESS_TERMINATORS: [char; 6] = ['।', '。', '？', '！', '؟', '۔'];
+
+/// Closing quotes and brackets stay with the sentence they close.
+const CLOSERS: [char; 13] = [
+    '"', '\'', ')', ']', '}', '”', '’', '»', '」', '』', '）', '】', '》',
+];
+
+/// Titles that lead into a name. Case matters: "Ms." is not the "ms." of "5 ms.".
+const TITLES: [&str; 18] = [
+    "Dr", "Mr", "Mrs", "Ms", "Mx", "Prof", "Rev", "Sr", "Jr", "St", "Mt", "Gov", "Sen", "Gen",
+    "Col", "Capt", "Lt", "Sgt",
+];
+
+/// Abbreviations that lead into the rest of their sentence, in any case.
+const CONNECTORS: [&str; 5] = ["e.g", "i.e", "vs", "cf", "approx"];
+
+/// Whether a '.' placed after `before` belongs to an abbreviation or initial
+/// rather than ending a sentence.
+fn ends_with_abbreviation(before: &str) -> bool {
+    let word = before
+        .rsplit(char::is_whitespace)
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches(|c: char| !c.is_alphanumeric());
+    // "J. Smith", "the U.S. market": the last part is one capital letter.
+    let mut last_part = word.rsplit('.').next().unwrap_or_default().chars();
+    let is_initial = matches!(
+        (last_part.next(), last_part.next()),
+        (Some(letter), None) if letter.is_uppercase()
+    );
+    is_initial || TITLES.contains(&word) || CONNECTORS.iter().any(|c| word.eq_ignore_ascii_case(c))
+}
+
+/// Split a segment into sentences for translation. The pieces are trimmed
+/// slices of the input, so no text is lost or repeated.
+///
+/// '.', '?' and '!' end a sentence only before a space or the end of the text,
+/// which keeps decimals, version numbers and URLs whole. A single '.' after an
+/// abbreviation or initial does not end one. The spaceless terminators need no
+/// space. A run of terminators ("?!", "...") is one sentence end.
 pub fn split_sentences(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for ch in text.chars() {
-        cur.push(ch);
-        if matches!(ch, '.' | '?' | '!' | '।') {
-            let t = cur.trim();
-            if !t.is_empty() {
-                out.push(t.to_string());
-            }
-            cur.clear();
+    let is_terminator =
+        |c: char| matches!(c, '.' | '?' | '!') || SPACELESS_TERMINATORS.contains(&c);
+    let has_words = |s: &str| s.chars().any(char::is_alphanumeric);
+
+    // Byte ranges of the sentences; `start` is where the next one begins.
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, ch)) = chars.next() {
+        if !is_terminator(ch) {
+            continue;
+        }
+        let mut spaceless = SPACELESS_TERMINATORS.contains(&ch);
+        let mut run = 1;
+        while let Some((_, next)) = chars.next_if(|&(_, c)| is_terminator(c)) {
+            spaceless |= SPACELESS_TERMINATORS.contains(&next);
+            run += 1;
+        }
+        while chars.next_if(|&(_, c)| CLOSERS.contains(&c)).is_some() {}
+
+        let (end, before_space) = match chars.peek() {
+            Some(&(i, c)) => (i, c.is_whitespace()),
+            None => (text.len(), true),
+        };
+        if !(spaceless || before_space)
+            || (ch == '.' && run == 1 && ends_with_abbreviation(&text[..at]))
+        {
+            continue;
+        }
+        if has_words(&text[start..end]) {
+            ranges.push((start, end));
+            start = end;
+        } else if let Some(previous) = ranges.last_mut() {
+            // Punctuation on its own stays with the sentence before it.
+            previous.1 = end;
+            start = end;
         }
     }
-    let tail = cur.trim();
-    if !tail.is_empty() {
-        out.push(tail.to_string());
+
+    let tail = &text[start..];
+    if !tail.trim().is_empty() {
+        match ranges.last_mut() {
+            Some(previous) if !has_words(tail) => previous.1 = text.len(),
+            _ => ranges.push((start, text.len())),
+        }
     }
-    out
+
+    ranges
+        .into_iter()
+        .map(|(from, to)| text[from..to].trim().to_string())
+        .collect()
 }
 
 #[cfg(test)]
@@ -114,6 +190,109 @@ mod tests {
         let s = split_sentences("just one line");
         assert_eq!(s.len(), 1);
         assert_eq!(s[0], "just one line");
+    }
+
+    #[test]
+    fn decimals_versions_and_urls_are_not_split() {
+        for text in [
+            "Pi is 3.14 and costs 2.50 dollars.",
+            "Version 2.5.1 is out.",
+            "See example.com/search?q=1 today.",
+        ] {
+            assert_eq!(split_sentences(text), [text]);
+        }
+    }
+
+    #[test]
+    fn known_abbreviations_are_not_split() {
+        assert_eq!(
+            split_sentences("Dr. Smith met Mrs. Jones. Bring a tool, e.g. a hammer (i.e. this)."),
+            [
+                "Dr. Smith met Mrs. Jones.",
+                "Bring a tool, e.g. a hammer (i.e. this)."
+            ]
+        );
+        // "ms." is milliseconds here, not the title "Ms.".
+        assert_eq!(
+            split_sentences("It took 5 ms. Then it stopped."),
+            ["It took 5 ms.", "Then it stopped."]
+        );
+    }
+
+    #[test]
+    fn single_capital_letters_are_not_split() {
+        for text in [
+            "J. Smith wrote it with J. K. Rowling.",
+            "Revenue grew 3.5 million in the U.S. market.",
+        ] {
+            assert_eq!(split_sentences(text), [text]);
+        }
+    }
+
+    #[test]
+    fn a_run_of_terminators_counts_once() {
+        assert_eq!(
+            split_sentences("Really?! Wait... what?"),
+            ["Really?!", "Wait...", "what?"]
+        );
+        // Dots on their own are not a sentence to translate.
+        assert_eq!(
+            split_sentences("... and then . . . it ended."),
+            ["... and then . . .", "it ended."]
+        );
+        assert_eq!(split_sentences("..."), ["..."]);
+        assert!(split_sentences("  ").is_empty());
+    }
+
+    #[test]
+    fn cjk_terminators_split_without_a_space() {
+        assert_eq!(
+            split_sentences("今日は。元気ですか？はい！！そうです"),
+            ["今日は。", "元気ですか？", "はい！！", "そうです"]
+        );
+    }
+
+    #[test]
+    fn arabic_and_urdu_terminators_split_without_a_space() {
+        assert_eq!(
+            split_sentences("كيف حالك؟أنا بخير."),
+            ["كيف حالك؟", "أنا بخير."]
+        );
+        assert_eq!(
+            split_sentences("میں ٹھیک ہوں۔آپ کیسے ہیں؟"),
+            ["میں ٹھیک ہوں۔", "آپ کیسے ہیں؟"]
+        );
+    }
+
+    #[test]
+    fn closing_quotes_stay_with_their_sentence() {
+        assert_eq!(
+            split_sentences("He said \"Go.\" Then he left."),
+            ["He said \"Go.\"", "Then he left."]
+        );
+        assert_eq!(
+            split_sentences("他说：“好。”然后走了。"),
+            ["他说：“好。”", "然后走了。"]
+        );
+    }
+
+    /// The engine translates each piece on its own and joins the results with a
+    /// space, so pieces may drop surrounding spaces but never any other text.
+    #[test]
+    fn no_text_is_lost_or_repeated() {
+        let without_spaces = |s: &str| s.split_whitespace().collect::<String>();
+        for text in [
+            "Hello there. How are you?! I am fine...",
+            "  . . . Dr. Who? \"Yes.\" 3.14 is pi ",
+            "今日は。「元気？」 OK. . .",
+            "?!",
+        ] {
+            assert_eq!(
+                without_spaces(&split_sentences(text).concat()),
+                without_spaces(text),
+                "{text:?}"
+            );
+        }
     }
 
     #[test]
