@@ -125,7 +125,7 @@ pub async fn cancel_model_download(
     model_id: String,
     model_manager: State<'_, Arc<ModelManager>>,
 ) -> Result<(), AppError> {
-    model_manager.cancel_download(&model_id)
+    model_manager.cancel_download(&model_id).await
 }
 
 #[command]
