@@ -1,0 +1,17 @@
+# LF line endings in every checkout, so Windows machines match CI.
+* text=auto eol=lf
+
+# Images and icons
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+
+# Fonts
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
