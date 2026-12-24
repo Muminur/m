@@ -82,7 +82,7 @@ brew install yt-dlp ffmpeg
 
 WhisperDesk also detects compatible binaries available on `PATH` and common Homebrew locations. These tools are optional and are not installed by the one-line app installer.
 
-Paste the link of a single video (a `youtube.com` watch or Shorts link, `youtu.be`, or `music.youtube.com`). Playlist, channel, and search links, and streams that are still live, are refused. Importing needs the **Allow All** network policy. The audio is downloaded as WAV and selected on the **Transcribe File** page; press **Transcribe** to process it. The download shows no percentage and cannot be cancelled.
+Paste the link of a single video (a `youtube.com` watch or Shorts link, `youtu.be`, or `music.youtube.com`). Playlist, channel, and search links, and streams that are still live, are refused. Importing needs the **Allow All** network policy. The audio is downloaded as WAV and selected on the **Transcribe File** page; press **Transcribe** to process it. The download shows no percentage and has no cancel button; quitting WhisperDesk stops it.
 
 ## Updating or reinstalling
 
@@ -141,7 +141,7 @@ If `settings.json` cannot be understood, WhisperDesk moves it aside as `settings
 
 ### The app or the computer stopped during a recording
 
-At the next start, WhisperDesk repairs the audio and adds it to the library as **Recording**, followed by the date and time. Open it and press **Transcribe**. Quitting WhisperDesk while recording saves the recording first. If capture fails, the audio recorded up to that point is kept and a message says so.
+At the next start, WhisperDesk repairs the audio and adds it to the library as **Recording**, followed by the date and time. Open it and press **Transcribe**. If a recording of both microphone and system audio has a microphone file that is damaged beyond repair, the system audio is added on its own and the damaged file is left on disk. Quitting WhisperDesk while recording saves the recording first. If capture fails, the audio recorded up to that point is kept and a message says so.
 
 ### A download, update check, or import is blocked
 
@@ -157,7 +157,7 @@ PDF export uses a built-in font limited to Western European (Latin, Windows-1252
 
 ### A webhook to a local or private address is refused
 
-Webhooks are sent only over `https` to public internet addresses. `localhost`, loopback, private, link-local, and similar addresses are refused, whether written in the URL or returned by DNS, and redirects are not followed. The check is there to keep webhooks away from services on your own computer or network. Sending from the app is not available yet.
+Webhooks are sent only over `https` to public internet addresses. `localhost`, loopback, private, link-local, and similar addresses are refused, whether written in the URL or returned by DNS, and redirects are not followed. The check is there to keep webhooks away from services on your own computer or network. A webhook to a host name is also sent directly, never through a proxy, so it does not get through on a network that only allows outbound traffic through one. Sending from the app is not available yet.
 
 ### Obsidian export creates "Title (2).md"
 
