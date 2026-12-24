@@ -55,6 +55,8 @@ pub struct DownloadCompleteEvent {
 pub struct DownloadErrorEvent {
     pub model_id: String,
     pub error: String,
+    /// The user stopped the download, so there is no failure to show.
+    pub cancelled: bool,
 }
 
 // ─── Download helpers ────────────────────────────────────────────────────────
@@ -320,6 +322,7 @@ impl ModelManager {
                     DownloadEvent::Error(DownloadErrorEvent {
                         model_id,
                         error: error.to_string(),
+                        cancelled,
                     })
                 }
             });
@@ -901,6 +904,17 @@ mod tests {
             self.finished().await.0.expect_err("download should fail")
         }
 
+        /// The error event a download ends with, as the window receives it.
+        async fn error_payload(&mut self) -> serde_json::Value {
+            loop {
+                match self.next_event().await {
+                    DownloadEvent::Progress(_) => {}
+                    DownloadEvent::Complete(_) => panic!("the download should fail"),
+                    DownloadEvent::Error(event) => return serde_json::to_value(event).unwrap(),
+                }
+            }
+        }
+
         async fn cancel(&self) {
             tokio::time::timeout(HANG, self.manager.cancel_download("tiny"))
                 .await
@@ -994,6 +1008,33 @@ mod tests {
 
         assert_eq!(h.partial(), None);
         assert!(h.error().await.contains("cancelled"));
+    }
+
+    /// The window shows no failure for a download the user stopped.
+    #[tokio::test]
+    async fn only_a_cancelled_download_is_reported_as_cancelled() {
+        let server = serve(vec![
+            stall_after_100_bytes(),
+            Reply::Send(response("503 Service Unavailable", "", 0, b"")),
+        ])
+        .await;
+        let mut h = Harness::new();
+
+        h.start(&server.url, IDLE).unwrap();
+        h.progress().await;
+        h.cancel().await;
+        let stopped = h.error_payload().await;
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        assert_eq!(stopped["modelId"], "tiny");
+        assert_eq!(stopped["error"], cancelled_error().to_string());
+
+        h.start(&server.url, IDLE).unwrap();
+        let failed = h.error_payload().await;
+        assert_eq!(failed["cancelled"], false, "{failed}");
+        assert!(
+            failed["error"].as_str().unwrap().contains("503"),
+            "{failed}"
+        );
     }
 
     #[tokio::test]
