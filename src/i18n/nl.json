@@ -260,6 +260,11 @@
     "unsupported": "Automatisch vertalen staat aan, maar offline vertalen is alleen beschikbaar op macOS. Uitschakelen kan in de instellingen.",
     "failed": "Automatisch vertalen mislukt: {{error}}"
   },
+  "translation_model": {
+    "downloading": "Het vertaalmodel is niet gedownload. Het wordt nu gedownload; vertaal opnieuw zodra het klaar is. Instellingen → Translation toont de voortgang.",
+    "in_progress": "Het vertaalmodel wordt al gedownload. Volg de voortgang onder Instellingen → Translation.",
+    "unavailable": "Het vertaalmodel is niet beschikbaar."
+  },
   "export": {
     "title": "Exporteren",
     "format": "Formaat",

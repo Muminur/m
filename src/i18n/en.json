@@ -260,6 +260,11 @@
     "unsupported": "Auto-translate is on, but offline translation is only available on macOS. You can turn it off in Settings.",
     "failed": "Auto-translate failed: {{error}}"
   },
+  "translation_model": {
+    "downloading": "Translation model isn't downloaded. Downloading it now; translate again when it has finished. Settings → Translation shows progress.",
+    "in_progress": "Translation model download is already in progress. Open Settings → Translation to track it.",
+    "unavailable": "The translation model is not available."
+  },
   "export": {
     "title": "Export",
     "format": "Format",

@@ -55,10 +55,25 @@ export const useTranslationModelStore = create<TranslationModelState>((set, get)
   },
 
   downloadModel: async (modelId: string) => {
+    if (get().downloadProgress[modelId]) return;
+    get().initEventListeners();
+    // Marked at once: the first progress event arrives late, and until then
+    // the download could be started a second time.
+    set((s) => ({
+      error: null,
+      downloadProgress: {
+        ...s.downloadProgress,
+        [modelId]: { modelId, bytesDownloaded: 0, totalBytes: 0, percentage: 0 },
+      },
+    }));
     try {
       await invoke("download_translation_model", { modelId });
     } catch (err) {
-      set({ error: formatError(err) });
+      set((s) => {
+        const progress = { ...s.downloadProgress };
+        delete progress[modelId];
+        return { downloadProgress: progress, error: formatError(err) };
+      });
     }
   },
 

@@ -260,6 +260,11 @@
     "unsupported": "Die automatische Übersetzung ist aktiviert, aber die Offline-Übersetzung ist nur unter macOS verfügbar. Sie kann in den Einstellungen ausgeschaltet werden.",
     "failed": "Automatische Übersetzung fehlgeschlagen: {{error}}"
   },
+  "translation_model": {
+    "downloading": "Das Übersetzungsmodell ist nicht heruntergeladen. Es wird jetzt heruntergeladen; übersetzen Sie erneut, sobald es fertig ist. Einstellungen → Translation zeigt den Fortschritt.",
+    "in_progress": "Das Übersetzungsmodell wird bereits heruntergeladen. Den Fortschritt sehen Sie unter Einstellungen → Translation.",
+    "unavailable": "Das Übersetzungsmodell ist nicht verfügbar."
+  },
   "export": {
     "title": "Exportieren",
     "format": "Format",
