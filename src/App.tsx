@@ -181,7 +181,7 @@ function AppInner() {
   useEffect(() => {
     let cancelled = false;
     let unmount: (() => void) | null = null;
-    initRecordingBridge()
+    initRecordingBridge((path) => navigateRef.current(path))
       .then((dispose) => {
         if (cancelled) dispose();
         else unmount = dispose;

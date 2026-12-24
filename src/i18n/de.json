@@ -28,7 +28,9 @@
     "resume": "Fortsetzen",
     "mic": "Mikrofon",
     "system": "Systemton",
-    "both": "Mikrofon + System"
+    "both": "Mikrofon + System",
+    "error_saved": "Problem bei der Aufnahme. Der aufgenommene Ton wurde gespeichert.",
+    "error_not_saved": "Die Aufnahme konnte nicht gespeichert werden."
   },
   "floating": {
     "start_failed": "Start fehlgeschlagen",

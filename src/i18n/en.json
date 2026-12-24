@@ -28,7 +28,9 @@
     "resume": "Resume",
     "mic": "Microphone",
     "system": "System Audio",
-    "both": "Mic + System"
+    "both": "Mic + System",
+    "error_saved": "Recording problem. The recorded audio was saved.",
+    "error_not_saved": "The recording could not be saved."
   },
   "floating": {
     "start_failed": "Start failed",
