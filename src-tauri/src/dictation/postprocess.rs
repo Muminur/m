@@ -111,66 +111,38 @@ impl PostProcessor {
             return String::new();
         }
 
-        // Work on a mutable copy, case-insensitive matching
-        let mut result = text.to_string();
-
-        // Sort commands by phrase length descending so longer phrases match first
+        // Longer phrases first, so they win over shorter ones at the same spot.
         let mut sorted_commands: Vec<&PunctuationCommand> = self.commands.iter().collect();
         sorted_commands.sort_by_key(|command| std::cmp::Reverse(command.phrase.len()));
 
-        // Replace punctuation commands (case-insensitive).
-        for cmd in &sorted_commands {
-            let lower = result.to_lowercase();
-            let mut search_from = 0;
+        // One pass over the input. A command must be a whole word: preceded by
+        // the start or a space, followed by the end or a space.
+        let mut result = String::with_capacity(text.len());
+        let mut at_boundary = true;
+        let mut rest = text;
+        while let Some(ch) = rest.chars().next() {
+            let matched = sorted_commands
+                .iter()
+                .filter(|_| at_boundary)
+                .find_map(|cmd| strip_command(rest, cmd.phrase).map(|after| (cmd, after)));
 
-            while let Some(pos) = lower[search_from..].find(cmd.phrase) {
-                {
-                    let abs_pos = search_from + pos;
-                    let end_pos = abs_pos + cmd.phrase.len();
-
-                    // Check word boundaries: before must be start-of-string or whitespace,
-                    // after must be end-of-string or whitespace
-                    let before_ok =
-                        abs_pos == 0 || result.as_bytes().get(abs_pos - 1) == Some(&b' ');
-                    let after_ok =
-                        end_pos >= result.len() || result.as_bytes().get(end_pos) == Some(&b' ');
-
-                    if before_ok && after_ok {
-                        // Remove leading space before punctuation if present
-                        let replace_start =
-                            if abs_pos > 0 && result.as_bytes().get(abs_pos - 1) == Some(&b' ') {
-                                abs_pos - 1
-                            } else {
-                                abs_pos
-                            };
-
-                        // Remove trailing space after punctuation if present
-                        let replace_end = if end_pos < result.len()
-                            && result.as_bytes().get(end_pos) == Some(&b' ')
-                        {
-                            end_pos + 1
-                        } else {
-                            end_pos
-                        };
-
-                        // Sentence-ending commands need a separator only when
-                        // more dictated text follows. Adding one at EOF left
-                        // every completed sentence with a trailing space.
-                        let replacement = if cmd.capitalize_next && replace_end < result.len() {
-                            format!("{} ", cmd.replacement)
-                        } else {
-                            cmd.replacement.to_string()
-                        };
-
-                        result.replace_range(replace_start..replace_end, &replacement);
-
-                        // Re-run from the same position since string length changed
-                        // but we need to recompute lower
-                        break; // break inner while, outer for-loop will re-process
-                    } else {
-                        search_from = abs_pos + 1;
-                    }
+            if let Some((cmd, after)) = matched {
+                // The spaces around the spoken command are not part of the text.
+                if result.ends_with(' ') {
+                    result.pop();
                 }
+                result.push_str(cmd.replacement);
+                rest = after.strip_prefix(' ').unwrap_or(after);
+                // Sentence-ending commands need a separator only when more
+                // dictated text follows; at the end it would be trailing space.
+                if cmd.capitalize_next && !rest.is_empty() {
+                    result.push(' ');
+                }
+                at_boundary = true;
+            } else {
+                result.push(ch);
+                at_boundary = ch == ' ';
+                rest = &rest[ch.len_utf8()..];
             }
         }
 
@@ -218,6 +190,15 @@ impl PostProcessor {
         }
         *text = result;
     }
+}
+
+/// If `text` starts with `phrase` (ASCII, any case) as a complete word, return
+/// what follows it.
+fn strip_command<'a>(text: &'a str, phrase: &str) -> Option<&'a str> {
+    let (head, after) = text.split_at_checked(phrase.len())?;
+    let is_match =
+        head.eq_ignore_ascii_case(phrase) && (after.is_empty() || after.starts_with(' '));
+    is_match.then_some(after)
 }
 
 impl Default for PostProcessor {
@@ -373,5 +354,36 @@ mod tests {
         let result =
             pp.process("hello period how are you question mark i am fine exclamation mark");
         assert_eq!(result, "Hello. How are you? I am fine!");
+    }
+
+    #[test]
+    fn punctuation_commands_replace_every_occurrence() {
+        let pp = PostProcessor::new();
+        let result = pp.process("hello comma world comma again");
+        assert_eq!(result.matches(',').count(), 2);
+        assert_eq!(result, "Hello,world,again");
+        assert_eq!(
+            pp.process("apples comma pears comma plums period thanks period"),
+            "Apples,pears,plums. Thanks."
+        );
+    }
+
+    #[test]
+    fn adjacent_commands_are_all_replaced() {
+        let pp = PostProcessor::new();
+        assert_eq!(pp.process("hello period new line world"), "Hello.\n World");
+    }
+
+    #[test]
+    fn commands_after_length_changing_characters_are_replaced() {
+        let pp = PostProcessor::new();
+        assert_eq!(pp.process("İİİİİ full stop"), "İİİİİ.");
+        assert_eq!(pp.process("আমি comma তুমি comma সে"), "আমি,তুমি,সে");
+    }
+
+    #[test]
+    fn command_words_inside_other_words_are_kept() {
+        let pp = PostProcessor::new();
+        assert_eq!(pp.process("the periodic table"), "The periodic table");
     }
 }
