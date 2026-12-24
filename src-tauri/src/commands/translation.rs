@@ -10,13 +10,18 @@
 //! CPU int8 only — NEVER enable Metal/GPU here (Intel x86_64 aborts on Metal).
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::{command, AppHandle, Emitter, Manager, State};
 
 use crate::database::Database;
 use crate::database::{segments, translations};
 use crate::error::{AppError, ModelErrorCode, StorageErrorCode};
-use crate::models::manager::ModelManager;
+use crate::models::manager::{
+    stalled_error, ModelManager, ProgressThrottle, DOWNLOAD_IDLE_TIMEOUT,
+};
 use crate::network::guard::NetworkGuard;
 use crate::translation::manager::TranslationEngineManager;
 use crate::translation::{languages, model};
@@ -67,6 +72,38 @@ struct DownloadErrorEvent {
     model_id: String,
     error: String,
 }
+
+// ─── One download at a time ─────────────────────────────────────────────────
+
+/// Every translation-model download writes the same files, so only one may run.
+struct DownloadSlot(AtomicBool);
+
+/// Holds the slot until dropped.
+struct SlotPermit<'a>(&'a AtomicBool);
+
+impl Drop for SlotPermit<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+impl DownloadSlot {
+    const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    fn claim(&self) -> Result<SlotPermit<'_>, AppError> {
+        self.0
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map(|_| SlotPermit(&self.0))
+            .map_err(|_| AppError::ModelError {
+                code: ModelErrorCode::DownloadFailed,
+                message: "A translation model download is already in progress".into(),
+            })
+    }
+}
+
+static DOWNLOAD_SLOT: DownloadSlot = DownloadSlot::new();
 
 // ─── Commands ───────────────────────────────────────────────────────────────
 
@@ -139,16 +176,26 @@ pub async fn download_translation_model(
     let models_dir = model_manager.models_dir.clone();
     let app_for_task = app_handle.clone();
     let model_id_event = model_id.clone();
+    let guard = Arc::clone(app_handle.state::<Arc<NetworkGuard>>().inner());
+    let slot = DOWNLOAD_SLOT.claim()?;
 
     // Fire-and-forget: progress reported via events, mirroring ModelManager.
     tokio::spawn(async move {
+        let progress_app = app_for_task.clone();
+        let progress = move |event| {
+            let _ = progress_app.emit("translation-model:download-progress", event);
+        };
         let result = run_translation_download(
+            &guard,
             &models_dir,
             &base_url,
             file_size_mb.max(0) as u64,
-            &app_for_task,
+            DOWNLOAD_IDLE_TIMEOUT,
+            &progress,
         )
         .await;
+        // Free the slot before reporting how the download ended.
+        drop(slot);
 
         match result {
             Ok(()) => {
@@ -160,8 +207,6 @@ pub async fn download_translation_model(
                 );
             }
             Err(e) => {
-                // Clean up the partial directory so a retry starts fresh.
-                let _ = std::fs::remove_dir_all(model::model_dir(&models_dir));
                 let _ = app_for_task.emit(
                     "translation-model:download-error",
                     DownloadErrorEvent {
@@ -193,16 +238,29 @@ pub async fn delete_translation_model(
 
 // ─── Download implementation ────────────────────────────────────────────────
 
+/// The file a download is still writing. Dropping it removes it; once it has
+/// been renamed into place there is nothing left to remove.
+struct PartialFile(PathBuf);
+
+impl Drop for PartialFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Download every file in [`MODEL_FILES`] from `<base_url>/<file>` into
-/// `models_root/<model_id>/`, emitting cumulative progress. Files are written
+/// `models_root/<model_id>/`, reporting cumulative progress. Files are written
 /// to `.partial` names and renamed on success; the dir is only considered
 /// "downloaded" once `model.bin` exists (see `model::is_downloaded`), so
-/// `model.bin` is fetched last.
+/// `model.bin` is fetched last. A failure removes only the file this download
+/// had not finished, so an installed model survives it.
 async fn run_translation_download(
-    models_root: &std::path::Path,
+    guard: &NetworkGuard,
+    models_root: &Path,
     base_url: &str,
     file_size_mb: u64,
-    app_handle: &AppHandle,
+    idle: Duration,
+    progress: &(dyn Fn(DownloadProgressEvent) + Send + Sync),
 ) -> Result<(), AppError> {
     let dir = model::model_dir(models_root);
     std::fs::create_dir_all(&dir).map_err(|e| AppError::ModelError {
@@ -214,8 +272,14 @@ async fn run_translation_download(
     // close upper bound since model.bin dominates.
     let total_bytes = file_size_mb.saturating_mul(1024 * 1024);
     let mut bytes_downloaded: u64 = 0;
+    let mut throttle = ProgressThrottle::default();
+    let event = |bytes_downloaded, total_bytes, percentage| DownloadProgressEvent {
+        model_id: model::NLLB_MODEL_ID.to_string(),
+        bytes_downloaded,
+        total_bytes,
+        percentage,
+    };
 
-    let guard = app_handle.state::<Arc<NetworkGuard>>();
     let base = base_url.trim_end_matches('/');
 
     // model.bin last so is_downloaded() only flips true once everything is present.
@@ -229,7 +293,9 @@ async fn run_translation_download(
     for file in files {
         let url = format!("{}/{}", base, file);
         let req = guard.client().get(&url);
-        let response = guard.request(req).await?;
+        let mut response = tokio::time::timeout(idle, guard.request(req))
+            .await
+            .map_err(|_| stalled_error(file, idle))??;
         let status = response.status();
         if !status.is_success() {
             return Err(AppError::ModelError {
@@ -245,32 +311,30 @@ async fn run_translation_download(
             code: ModelErrorCode::DownloadFailed,
             message: format!("Failed to open '{}': {}", file, e),
         })?;
+        let partial = PartialFile(partial_path);
         let mut writer = std::io::BufWriter::new(out_file);
-        let mut response = response;
 
-        while let Some(chunk) = response.chunk().await.map_err(|e| AppError::ModelError {
-            code: ModelErrorCode::DownloadFailed,
-            message: format!("Download stream error on '{}': {}", file, e),
-        })? {
+        while let Some(chunk) = tokio::time::timeout(idle, response.chunk())
+            .await
+            .map_err(|_| stalled_error(file, idle))?
+            .map_err(|e| AppError::ModelError {
+                code: ModelErrorCode::DownloadFailed,
+                message: format!("Download stream error on '{}': {}", file, e),
+            })?
+        {
             writer.write_all(&chunk).map_err(|e| AppError::ModelError {
                 code: ModelErrorCode::DownloadFailed,
                 message: format!("Failed to write '{}': {}", file, e),
             })?;
             bytes_downloaded += chunk.len() as u64;
-            let percentage = if total_bytes > 0 {
-                (bytes_downloaded as f32 / total_bytes as f32).min(1.0)
-            } else {
-                0.0
-            };
-            let _ = app_handle.emit(
-                "translation-model:download-progress",
-                DownloadProgressEvent {
-                    model_id: model::NLLB_MODEL_ID.to_string(),
-                    bytes_downloaded,
-                    total_bytes,
-                    percentage,
-                },
-            );
+            if throttle.should_emit(Instant::now(), bytes_downloaded, total_bytes) {
+                let percentage = if total_bytes > 0 {
+                    (bytes_downloaded as f32 / total_bytes as f32).min(1.0)
+                } else {
+                    0.0
+                };
+                progress(event(bytes_downloaded, total_bytes, percentage));
+            }
         }
 
         writer.flush().map_err(|e| AppError::ModelError {
@@ -279,12 +343,14 @@ async fn run_translation_download(
         })?;
         drop(writer);
 
-        std::fs::rename(&partial_path, &final_path).map_err(|e| AppError::ModelError {
+        std::fs::rename(&partial.0, &final_path).map_err(|e| AppError::ModelError {
             code: ModelErrorCode::DownloadFailed,
             message: format!("Failed to finalize '{}': {}", file, e),
         })?;
     }
 
+    // The estimate is now replaced by the real size.
+    progress(event(bytes_downloaded, bytes_downloaded, 1.0));
     tracing::info!("Translation model downloaded to {:?}", dir);
     Ok(())
 }
@@ -404,8 +470,122 @@ pub async fn get_translation(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::database::migrations;
+    use crate::models::manager::test_http::{ok, response, serve, Reply};
+    use crate::settings::NetworkPolicy;
     use rusqlite::Connection;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    /// Download from `url` into `root`; returns the result and the progress events.
+    async fn download(
+        root: &Path,
+        url: &str,
+        idle: Duration,
+    ) -> (Result<(), AppError>, Vec<DownloadProgressEvent>) {
+        // Local-only: these tests cannot reach the real network.
+        let guard = NetworkGuard::new(NetworkPolicy::LocalOnly).unwrap();
+        let events = Mutex::new(Vec::new());
+        let progress = |event| events.lock().unwrap().push(event);
+        let download = run_translation_download(&guard, root, url, 1, idle, &progress);
+        let result = tokio::time::timeout(Duration::from_secs(10), download)
+            .await
+            .expect("the download hangs");
+        (result, events.into_inner().unwrap())
+    }
+
+    /// An installed model, plus a partial file left by some other download.
+    fn installed_model() -> (tempfile::TempDir, std::path::PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let dir = model::model_dir(root.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["model.bin", "config.json", "tokenizer.json.partial"] {
+            std::fs::write(dir.join(name), b"installed").unwrap();
+        }
+        (root, dir)
+    }
+
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn second_translation_download_is_rejected() {
+        let slot = DownloadSlot::new();
+        let first = slot.claim().unwrap();
+
+        let second = slot.claim().map(drop);
+        let error = second.expect_err("one download at a time").to_string();
+        assert!(error.contains("already in progress"), "{error}");
+
+        drop(first);
+        assert!(slot.claim().is_ok(), "free once the first download ends");
+    }
+
+    #[tokio::test]
+    async fn translation_download_installs_every_file() {
+        let server = serve((0..MODEL_FILES.len()).map(|_| ok(b"content")).collect()).await;
+        let root = tempfile::tempdir().unwrap();
+
+        let (result, events) = download(root.path(), &server.url, Duration::from_secs(60)).await;
+
+        result.unwrap();
+        let mut expected: Vec<&str> = MODEL_FILES.to_vec();
+        expected.sort_unstable();
+        assert_eq!(file_names(&model::model_dir(root.path())), expected);
+        let last = events.last().expect("a final progress event");
+        assert_eq!(last.percentage, 1.0);
+        assert_eq!(last.bytes_downloaded, 7 * MODEL_FILES.len() as u64);
+        assert_eq!(last.total_bytes, last.bytes_downloaded);
+    }
+
+    #[tokio::test]
+    async fn failed_translation_download_keeps_the_installed_model() {
+        // The connection drops while the second file is arriving.
+        let server = serve(vec![
+            ok(b"new config"),
+            Reply::Send(response("200 OK", "", 100, b"only part")),
+        ])
+        .await;
+        let (root, dir) = installed_model();
+
+        let (result, _) = download(root.path(), &server.url, Duration::from_secs(60)).await;
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(dir.join("model.bin")).unwrap(), b"installed");
+        // Only this task's unfinished file is gone.
+        assert_eq!(
+            file_names(&dir),
+            ["config.json", "model.bin", "tokenizer.json.partial"]
+        );
+    }
+
+    #[tokio::test]
+    async fn stalled_translation_download_times_out() {
+        let server = serve(vec![Reply::Stall(response(
+            "200 OK",
+            "",
+            100,
+            b"only part",
+        ))])
+        .await;
+        let (root, dir) = installed_model();
+
+        let (result, _) = download(root.path(), &server.url, Duration::from_millis(300)).await;
+
+        let error = result.expect_err("must time out").to_string();
+        assert!(error.contains("stalled"), "{error}");
+        assert_eq!(
+            file_names(&dir),
+            ["config.json", "model.bin", "tokenizer.json.partial"]
+        );
+    }
 
     #[test]
     fn v018_seeds_nllb_row() {
