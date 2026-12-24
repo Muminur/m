@@ -220,6 +220,9 @@
     "transcription_cancelled_for": "Transcription cancelled for {{file}}",
     "settings_load_failed": "Could not load watch-folder settings"
   },
+  "transcription_jobs": {
+    "busy": "Another transcription is running. Try again when it has finished."
+  },
   "export": {
     "title": "Export",
     "format": "Format",

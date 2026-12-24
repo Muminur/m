@@ -117,7 +117,10 @@ describe("App shell", () => {
     await goTo("/transcribe");
     await goTo("/recording");
     expect(screen.getByText("Recording panel")).toBeInTheDocument();
-    expect(listeners.get("transcription:complete")?.size).toBe(1);
+    // One each from the library and transcription job bridges. Only the
+    // library bridge follows the recording status here.
+    expect(listeners.get("transcription:complete")?.size).toBe(2);
+    expect(listeners.get("recording:status")?.size).toBe(1);
 
     act(() => emit("transcription:complete", { jobId: "job-1", transcriptId: "t-1" }));
 
@@ -126,6 +129,15 @@ describe("App shell", () => {
       () => expect(invokeMock).toHaveBeenCalledWith("list_transcripts", expect.anything()),
       { timeout: 3000 }
     );
+  });
+
+  it("mounts one transcription job bridge for the whole app", async () => {
+    await renderApp();
+    await goTo("/transcribe");
+    await goTo("/recording");
+
+    expect(listeners.get("youtube:download-progress")?.size).toBe(1);
+    expect(listeners.get("transcription:progress")?.size).toBe(1);
   });
 
   it("error_clears_on_navigation", async () => {

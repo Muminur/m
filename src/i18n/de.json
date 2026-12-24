@@ -220,6 +220,9 @@
     "transcription_cancelled_for": "Transkription für {{file}} abgebrochen",
     "settings_load_failed": "Einstellungen für überwachte Ordner konnten nicht geladen werden"
   },
+  "transcription_jobs": {
+    "busy": "Es läuft bereits eine andere Transkription. Versuchen Sie es erneut, sobald sie abgeschlossen ist."
+  },
   "export": {
     "title": "Exportieren",
     "format": "Format",

@@ -14,6 +14,7 @@ import { initAutoTranslate } from "./lib/autoTranslate";
 import { initWatchFolderBridge } from "./lib/watchFolderBridge";
 import { initRecordingBridge } from "./lib/recordingBridge";
 import { initLibraryBridge } from "./lib/libraryBridge";
+import { initTranscriptionJobBridge } from "./lib/transcriptionJobBridge";
 import i18n from "./i18n";
 
 const SettingsPage = lazy(() =>
@@ -246,6 +247,25 @@ function AppInner() {
       })
       .catch((error) => {
         console.error("[library] listener setup failed:", error);
+      });
+    return () => {
+      cancelled = true;
+      unmount?.();
+    };
+  }, []);
+
+  // File transcriptions and YouTube imports outlive the Transcribe page, so
+  // their events are followed here.
+  useEffect(() => {
+    let cancelled = false;
+    let unmount: (() => void) | null = null;
+    initTranscriptionJobBridge()
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unmount = dispose;
+      })
+      .catch((error) => {
+        console.error("[transcriptionJob] listener setup failed:", error);
       });
     return () => {
       cancelled = true;

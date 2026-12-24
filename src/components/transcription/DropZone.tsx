@@ -1,21 +1,20 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Upload, FileAudio, AlertCircle, Loader2, Youtube } from "lucide-react";
 import { useModelStore } from "@/stores/modelStore";
+import { isFileJobActive, useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
 import { TranscriptionSettings } from "./TranscriptionSettings";
 import { DEFAULT_PARAMS, type TranscriptionParams } from "./transcriptionParams";
-import { formatError } from "@/lib/formatError";
 
 interface DropZoneProps {
   onTranscriptionStart?: (jobId: string, transcriptId: string) => void;
 }
 
 const ACCEPTED_EXTENSIONS = ["mp3", "wav", "m4a", "flac", "ogg", "oga"];
-const MAX_BUFFERED_TERMINAL_EVENTS = 32;
 
 interface YouTubeImportStatus {
   available: boolean;
@@ -26,22 +25,6 @@ interface YouTubeImportStatus {
   };
   ffmpegAvailable: boolean;
 }
-
-type TerminalEvent =
-  | {
-      kind: "complete";
-      jobId: string;
-      transcriptId: string;
-    }
-  | {
-      kind: "error";
-      jobId: string;
-      error: string;
-    }
-  | {
-      kind: "cancelled";
-      jobId: string;
-    };
 
 function getExtension(filename: string): string {
   return filename.split(".").pop()?.toLowerCase() ?? "";
@@ -77,6 +60,7 @@ function youtubeDependencyMessage(
 
 export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const models = useModelStore((s) => s.models);
   const loadModels = useModelStore((s) => s.loadModels);
   const initEventListeners = useModelStore((s) => s.initEventListeners);
@@ -85,25 +69,27 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   const firstDownloaded = models.find((m) => m.isDownloaded);
   const initialModelId = defaultModel?.id ?? firstDownloaded?.id ?? "";
 
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const selectedFile = useTranscriptionJobStore((s) => s.selectedFile);
+  const fileJob = useTranscriptionJobStore((s) => s.fileJob);
+  const youtubeImport = useTranscriptionJobStore((s) => s.youtubeImport);
+  const selectFile = useTranscriptionJobStore((s) => s.selectFile);
+  const startFileJob = useTranscriptionJobStore((s) => s.startFileJob);
+  const importYouTube = useTranscriptionJobStore((s) => s.importYouTube);
+
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [isTranscribing, setIsTranscribing] = useState(false);
-  const [transcribeError, setTranscribeError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
   const [params, setParams] = useState<TranscriptionParams>(DEFAULT_PARAMS);
   const [selectedModelId, setSelectedModelId] = useState(initialModelId);
 
-  const [youtubeUrl, setYoutubeUrl] = useState("");
-  const [isImportingYt, setIsImportingYt] = useState(false);
-  const [ytError, setYtError] = useState<string | null>(null);
+  // Keep the link of an import that is still running or has failed.
+  const [youtubeUrl, setYoutubeUrl] = useState(() => {
+    const current = useTranscriptionJobStore.getState().youtubeImport;
+    return current && current.status !== "done" ? current.url : "";
+  });
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeImportStatus | null>(null);
   const [youtubeStatusError, setYoutubeStatusError] = useState(false);
 
   const dragCounter = useRef(0);
-  const activeJobIdRef = useRef<string | null>(null);
-  const bufferedTerminalEventsRef = useRef(new Map<string, TerminalEvent>());
 
   useEffect(() => {
     initEventListeners();
@@ -123,112 +109,35 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
     }
   }, [models, selectedModelId]);
 
-  const finishJob = useCallback(
-    (terminal: TerminalEvent) => {
-      if (terminal.jobId !== activeJobIdRef.current) return;
-      activeJobIdRef.current = null;
-      setIsTranscribing(false);
-      setProgress(null);
+  useEffect(() => useTranscriptionJobStore.getState().attachView(), []);
 
-      if (terminal.kind === "complete") {
-        navigate(`/library/${terminal.transcriptId}`);
-      } else if (terminal.kind === "error") {
-        setTranscribeError(terminal.error);
-      } else {
-        setTranscribeError("Transcription was cancelled.");
-      }
-    },
-    [navigate]
-  );
+  // Open the transcript of a job that finishes while this page is shown. One
+  // that finished while it was closed was announced by a toast instead.
+  useEffect(() => {
+    if (fileJob?.status !== "complete" || !fileJob.watched) return;
+    useTranscriptionJobStore.getState().dismissFileJob();
+    navigate(`/library/${fileJob.transcriptId}`);
+  }, [fileJob, navigate]);
 
-  const consumeOrBufferTerminal = useCallback(
-    (terminal: TerminalEvent) => {
-      if (terminal.jobId === activeJobIdRef.current) {
-        finishJob(terminal);
+  const applyFile = useCallback(
+    (path: string, name: string) => {
+      setFileError(null);
+      if (isWma(name)) {
+        setFileError(
+          "WMA files are not supported. Please convert to MP3, WAV, M4A, FLAC, OGG, or OGA."
+        );
         return;
       }
-
-      const pending = bufferedTerminalEventsRef.current;
-      pending.set(terminal.jobId, terminal);
-      while (pending.size > MAX_BUFFERED_TERMINAL_EVENTS) {
-        const oldest = pending.keys().next().value as string | undefined;
-        if (oldest === undefined) break;
-        pending.delete(oldest);
+      if (!isAccepted(name)) {
+        setFileError(
+          `Unsupported format ".${getExtension(name)}". Accepted: ${ACCEPTED_EXTENSIONS.join(", ")}.`
+        );
+        return;
       }
+      selectFile({ path, name });
     },
-    [finishJob]
+    [selectFile]
   );
-
-  // Transcription events are app-global, so correlate every update to the job
-  // started by this view. Terminal events can beat the invoke response for very
-  // short/invalid files; buffer them until the returned job id is known.
-  useEffect(() => {
-    const bufferedTerminalEvents = bufferedTerminalEventsRef.current;
-    const unlisten = listen<{ jobId: string; transcriptId: string }>(
-      "transcription:complete",
-      (event) => {
-        consumeOrBufferTerminal({
-          kind: "complete",
-          jobId: event.payload.jobId,
-          transcriptId: event.payload.transcriptId,
-        });
-      }
-    );
-
-    const unlistenError = listen<{ jobId: string; error: string }>(
-      "transcription:error",
-      (event) => {
-        consumeOrBufferTerminal({
-          kind: "error",
-          jobId: event.payload.jobId,
-          error: event.payload.error,
-        });
-      }
-    );
-
-    const unlistenCancelled = listen<{ jobId: string }>("transcription:cancelled", (event) => {
-      consumeOrBufferTerminal({
-        kind: "cancelled",
-        jobId: event.payload.jobId,
-      });
-    });
-
-    const unlistenProgress = listen<{ jobId: string; progress: number }>(
-      "transcription:progress",
-      (event) => {
-        if (event.payload.jobId === activeJobIdRef.current) {
-          setProgress(event.payload.progress);
-        }
-      }
-    );
-
-    return () => {
-      unlisten.then((fn) => fn());
-      unlistenError.then((fn) => fn());
-      unlistenCancelled.then((fn) => fn());
-      unlistenProgress.then((fn) => fn());
-      bufferedTerminalEvents.clear();
-    };
-  }, [consumeOrBufferTerminal]);
-
-  const applyFile = useCallback((path: string, name: string) => {
-    setFileError(null);
-    if (isWma(name)) {
-      setFileError(
-        "WMA files are not supported. Please convert to MP3, WAV, M4A, FLAC, OGG, or OGA."
-      );
-      return;
-    }
-    if (!isAccepted(name)) {
-      setFileError(
-        `Unsupported format ".${getExtension(name)}". Accepted: ${ACCEPTED_EXTENSIONS.join(", ")}.`
-      );
-      return;
-    }
-    setSelectedFile(path);
-    setSelectedFileName(name);
-    setTranscribeError(null);
-  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -315,60 +224,29 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
 
   async function handleTranscribe() {
     if (!selectedFile || !selectedModelId) return;
-    setIsTranscribing(true);
-    setTranscribeError(null);
-    setProgress(0);
-
-    try {
-      const result = await invoke<{ jobId: string; transcriptId: string }>("transcribe_file", {
-        audioPath: selectedFile,
-        modelId: selectedModelId,
-        params,
-      });
-      activeJobIdRef.current = result.jobId;
-      onTranscriptionStart?.(result.jobId, result.transcriptId);
-      const earlyTerminal = bufferedTerminalEventsRef.current.get(result.jobId);
-      if (earlyTerminal) {
-        bufferedTerminalEventsRef.current.delete(result.jobId);
-        finishJob(earlyTerminal);
-      }
-    } catch (err) {
-      activeJobIdRef.current = null;
-      setIsTranscribing(false);
-      setProgress(null);
-      setTranscribeError(formatError(err));
-    }
+    const started = await startFileJob(selectedModelId, params);
+    if (started) onTranscriptionStart?.(started.jobId, started.transcriptId);
   }
 
   async function handleYoutubeImport() {
     const trimmed = youtubeUrl.trim();
     if (!trimmed || youtubeStatus?.available !== true) return;
-    setIsImportingYt(true);
-    setYtError(null);
-    try {
-      const result = await invoke<{
-        audioPath: string;
-        title: string;
-        durationMs: number | null;
-        sourceUrl: string;
-        thumbnailUrl: string | null;
-      }>("import_youtube", { url: trimmed });
-      // Feed the downloaded audio into the file selection flow
-      const name = result.title
-        ? `${result.title}.wav`
-        : (trimmed.split("/").pop() ?? "youtube-audio.wav");
-      applyFile(result.audioPath, name);
+    // The store selects the downloaded audio, even if this page has closed.
+    if (await importYouTube(trimmed)) {
+      setFileError(null);
       setYoutubeUrl("");
-    } catch (err) {
-      setYtError(formatError(err));
-    } finally {
-      setIsImportingYt(false);
     }
   }
 
   const downloadedModels = useMemo(() => models.filter((m) => m.isDownloaded), [models]);
   const noModels = downloadedModels.length === 0;
   const youtubeUnavailableMessage = youtubeDependencyMessage(youtubeStatus, youtubeStatusError);
+  const isImportingYt = youtubeImport?.status === "importing";
+  const ytError = youtubeImport?.status === "error" ? youtubeImport.error : null;
+  const isTranscribing = isFileJobActive(fileJob);
+  const transcribeError = fileJob?.rejectedBusy
+    ? t("transcription_jobs.busy")
+    : (fileJob?.error ?? (fileJob?.status === "cancelled" ? "Transcription was cancelled." : null));
 
   return (
     <div className="flex flex-col h-full overflow-auto">
@@ -398,11 +276,11 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               : "border-border hover:border-primary/50 hover:bg-accent/30",
           ].join(" ")}
         >
-          {selectedFileName ? (
+          {selectedFile ? (
             <>
               <FileAudio size={36} strokeWidth={1} className="text-primary" />
               <div className="text-center">
-                <p className="text-sm font-medium text-foreground">{selectedFileName}</p>
+                <p className="text-sm font-medium text-foreground">{selectedFile.name}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">Click to change file</p>
               </div>
             </>
@@ -503,7 +381,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         )}
 
         {/* Progress */}
-        {isTranscribing && progress !== null && (
+        {fileJob && isTranscribing && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground flex items-center gap-1.5">
@@ -511,13 +389,13 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
                 Transcribing…
               </span>
               <span className="text-xs text-muted-foreground">
-                {(Math.min(progress, 1) * 100).toFixed(0)}%
+                {(Math.min(fileJob.progress, 1) * 100).toFixed(0)}%
               </span>
             </div>
             <div className="bg-primary/20 rounded-full h-1">
               <div
                 className="bg-primary h-1 rounded-full transition-all"
-                style={{ width: `${Math.min(progress, 1) * 100}%` }}
+                style={{ width: `${Math.min(fileJob.progress, 1) * 100}%` }}
               />
             </div>
           </div>

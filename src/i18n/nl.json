@@ -220,6 +220,9 @@
     "transcription_cancelled_for": "Transcriptie geannuleerd voor {{file}}",
     "settings_load_failed": "Instellingen voor gecontroleerde mappen konden niet worden geladen"
   },
+  "transcription_jobs": {
+    "busy": "Er is al een andere transcriptie bezig. Probeer het opnieuw zodra die klaar is."
+  },
   "export": {
     "title": "Exporteren",
     "format": "Formaat",
