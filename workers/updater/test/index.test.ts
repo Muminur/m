@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe("routing and parameters", () => {
-  it.each(["/", "/darwin", "/darwin/aarch64"])(
+  it.each(["/", "/darwin", "/darwin/aarch64", "/darwin/aarch64/1.0.0/extra"])(
     "answers 400 with the usage for %s",
     async (path) => {
       const response = await call(path);
@@ -70,6 +70,49 @@ describe("routing and parameters", () => {
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: "Unsupported target: linux" });
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  // "app" and "setup" occur in asset names, which must not make them architectures.
+  it.each(["/darwin/app/1.0.0", "/windows/setup/1.0.0", "/darwin/i686/1.0.0"])(
+    "answers 404 for an unknown architecture: %s",
+    async (path) => {
+      const response = await call(path);
+
+      expect(response.status).toBe(404);
+      expect(upstream).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["banana", "1.0", "1.0.0.0", "%E0%A4%A"])(
+    "answers 400 for a current version that is not SemVer: %s",
+    async (version) => {
+      const response = await call(`/darwin/aarch64/${version}`);
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "Invalid current version" });
+      expect(upstream).not.toHaveBeenCalled();
+    }
+  );
+
+  // Tauri's updater sends the "+" of build metadata percent-encoded.
+  it("reads a percent-encoded current version", async () => {
+    const response = await call("/darwin/aarch64/1.2.0%2B7");
+
+    expect(response.status).toBe(204);
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])("answers 405 to %s", async (method) => {
+    const response = await call("/darwin/aarch64/1.0.0", { method });
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("GET, HEAD");
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("answers HEAD as it answers GET", async () => {
+    const response = await call("/darwin/aarch64/1.0.0", { method: "HEAD" });
+
+    expect(response.status).toBe(200);
   });
 
   it("asks GitHub for the configured repository, with the token if there is one", async () => {
@@ -184,18 +227,40 @@ describe("upstream failures", () => {
     await expectBadGateway(await call("/darwin/aarch64/1.0.0"));
   });
 
-  it.each([["answers 404", async () => new Response("gone", { status: 404 })]])(
-    "answers 502 when the signature download %s",
-    async (_case, download) => {
-      const answerRelease = upstream.getMockImplementation()!;
-      upstream.mockImplementation((url, init) =>
-        url === RELEASE_URL ? answerRelease(url, init) : download()
-      );
+  it("answers 502 when GitHub cannot be reached", async () => {
+    upstream.mockRejectedValue(new TypeError("connect ECONNREFUSED 203.0.113.7:443"));
 
-      await expectBadGateway(
-        await call("/darwin/aarch64/1.0.0"),
-        "Failed to fetch update signature for darwin/aarch64"
-      );
-    }
-  );
+    await expectBadGateway(await call("/darwin/aarch64/1.0.0"));
+  });
+
+  it.each([
+    ["is not JSON", "<html>Unicorn!</html>"],
+    ["is null", "null"],
+    ["is empty", {}],
+    ["has no assets", { tag_name: "v1.2.0" }],
+    ["has no tag", { assets: [] }],
+    ["has a tag that is not a version", release({ tag_name: "nightly" })],
+    ["lists something that is not an asset", release({ assets: [null] })],
+    ["lists an asset without a download URL", release({ assets: [{ name: "a.app.tar.gz" }] })],
+  ])("answers 502 when the release %s", async (_case, body) => {
+    github(body);
+
+    await expectBadGateway(await call("/darwin/aarch64/1.0.0"));
+  });
+
+  it.each([
+    ["answers 404", async () => new Response("gone", { status: 404 })],
+    ["cannot be reached", async () => Promise.reject(new TypeError("socket hang up"))],
+    ["is empty", async () => new Response("\n")],
+  ])("answers 502 when the signature download %s", async (_case, download) => {
+    const answerRelease = upstream.getMockImplementation()!;
+    upstream.mockImplementation((url, init) =>
+      url === RELEASE_URL ? answerRelease(url, init) : download()
+    );
+
+    await expectBadGateway(
+      await call("/darwin/aarch64/1.0.0"),
+      "Failed to fetch update signature for darwin/aarch64"
+    );
+  });
 });
