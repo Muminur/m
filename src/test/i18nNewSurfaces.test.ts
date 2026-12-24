@@ -21,3 +21,15 @@ describe("new-surface translations", () => {
     }
   });
 });
+
+describe("library list translations", () => {
+  it("provides the Load more strings in English, Dutch, and German", () => {
+    for (const key of ["load_more", "load_more_failed"] as const) {
+      expect(en.library[key]).toBeTruthy();
+      for (const locale of [nl, de]) {
+        expect(locale.library[key]).toBeTruthy();
+        expect(locale.library[key]).not.toBe(en.library[key]);
+      }
+    }
+  });
+});

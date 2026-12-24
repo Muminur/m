@@ -22,6 +22,10 @@ export function LibraryList() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const transcripts = useLibraryStore((s) => s.transcripts);
+  const total = useLibraryStore((s) => s.total);
+  const loadMore = useLibraryStore((s) => s.loadMore);
+  const isLoadingMore = useLibraryStore((s) => s.isLoadingMore);
+  const loadMoreError = useLibraryStore((s) => s.loadMoreError);
   const isLoading = useLibraryStore((s) => s.isLoading);
   const error = useLibraryStore((s) => s.error);
   const sort = useLibraryStore((s) => s.sort);
@@ -115,6 +119,24 @@ export function LibraryList() {
           />
         ))}
       </ul>
+
+      {transcripts.length < total && (
+        <div className="flex-none border-t border-border px-4 py-3">
+          {loadMoreError && (
+            <p role="alert" className="mb-2 text-xs text-destructive">
+              {t("library.load_more_failed", { error: loadMoreError })}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadMore()}
+            disabled={isLoadingMore}
+            className="w-full rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent disabled:opacity-50"
+          >
+            {isLoadingMore ? t("common.loading") : t("library.load_more")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

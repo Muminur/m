@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { invoke } from "@tauri-apps/api/core";
 import { LibraryList } from "@/components/library/LibraryList";
 import { useLibraryStore } from "@/stores/libraryStore";
 import type { Transcript, TranscriptSort } from "@/lib/types";
@@ -17,10 +18,13 @@ vi.mock("@tauri-apps/api/event", () => ({
 // Mock i18n
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
+    t: (key: string, options?: unknown) => (typeof options === "string" ? options : key),
     i18n: { language: "en", changeLanguage: vi.fn() },
   }),
 }));
+
+// The store with its real actions, captured before any test replaces them.
+const realStore = useLibraryStore.getState();
 
 const makeTranscript = (id: string, overrides?: Partial<Transcript>): Transcript => ({
   id,
@@ -183,5 +187,50 @@ describe("LibraryList", () => {
     expect(confirm).toHaveBeenCalledOnce();
     expect(mockDeleteTranscript).toHaveBeenCalledWith("1", true);
     confirm.mockRestore();
+  });
+});
+
+describe("LibraryList load more", () => {
+  const all = ["1", "2", "3"].map((id) => makeTranscript(id));
+  let failNextPage: boolean;
+
+  beforeEach(() => {
+    failNextPage = false;
+    useLibraryStore.setState({ ...realStore, pageSize: 2 }, true);
+    vi.mocked(invoke).mockImplementation((_command, args) => {
+      const { page, pageSize } = args as { page: number; pageSize: number };
+      if (page > 0 && failNextPage) return Promise.reject("database is locked");
+      return Promise.resolve({
+        items: all.slice(page * pageSize, (page + 1) * pageSize),
+        total: all.length,
+      });
+    });
+  });
+
+  it("offers Load more while rows are missing and appends the next page", async () => {
+    renderWithRouter(<LibraryList />);
+    await screen.findByText("Transcript 1");
+    expect(screen.queryByText("Transcript 3")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "library.load_more" }));
+
+    expect(await screen.findByText("Transcript 3")).toBeInTheDocument();
+    expect(screen.getByText("Transcript 1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "library.load_more" })).not.toBeInTheDocument();
+  });
+
+  it("says so when the next page cannot be loaded and lets the user retry", async () => {
+    failNextPage = true;
+    renderWithRouter(<LibraryList />);
+    await screen.findByText("Transcript 1");
+
+    fireEvent.click(screen.getByRole("button", { name: "library.load_more" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("library.load_more_failed");
+    expect(screen.getByText("Transcript 1")).toBeInTheDocument();
+
+    failNextPage = false;
+    fireEvent.click(screen.getByRole("button", { name: "library.load_more" }));
+    expect(await screen.findByText("Transcript 3")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

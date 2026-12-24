@@ -17,7 +17,9 @@
     "loading": "Transkriptionen werden geladen...",
     "empty": "Noch keine Transkriptionen",
     "empty_hint": "Audiodatei ablegen oder Aufnahme starten",
-    "search_placeholder": "Transkriptionen suchen..."
+    "search_placeholder": "Transkriptionen suchen...",
+    "load_more": "Mehr laden",
+    "load_more_failed": "Weitere Transkriptionen konnten nicht geladen werden: {{error}}"
   },
   "recording": {
     "start": "Aufnahme starten",

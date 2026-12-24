@@ -17,7 +17,9 @@
     "loading": "Loading transcripts...",
     "empty": "No transcripts yet",
     "empty_hint": "Drop an audio file or start recording",
-    "search_placeholder": "Search transcripts..."
+    "search_placeholder": "Search transcripts...",
+    "load_more": "Load more",
+    "load_more_failed": "Could not load more transcripts: {{error}}"
   },
   "recording": {
     "start": "Start Recording",

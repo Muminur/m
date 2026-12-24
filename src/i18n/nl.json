@@ -17,7 +17,9 @@
     "loading": "Transcripties laden...",
     "empty": "Nog geen transcripties",
     "empty_hint": "Zet een audiobestand neer of start een opname",
-    "search_placeholder": "Transcripties zoeken..."
+    "search_placeholder": "Transcripties zoeken...",
+    "load_more": "Meer laden",
+    "load_more_failed": "Laden van meer transcripties mislukt: {{error}}"
   },
   "recording": {
     "start": "Opname starten",
