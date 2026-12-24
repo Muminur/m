@@ -235,6 +235,8 @@
   },
   "transcript": {
     "not_found": "Dit transcript staat in de prullenbak of is verwijderd.",
+    "undo_failed": "Ongedaan maken is mislukt: {{error}}",
+    "redo_failed": "Opnieuw uitvoeren is mislukt: {{error}}",
     "retry": "Opnieuw proberen"
   },
   "auto_translate": {

@@ -318,3 +318,98 @@ describe("guards by transcript id", () => {
     expect(screen.getByText("Title a")).toBeInTheDocument();
   });
 });
+
+describe("undo and redo shortcuts", () => {
+  it("undo_shortcut_ignored_in_text_field", async () => {
+    await open();
+    fireEvent.doubleClick(screen.getByText("three"));
+    const input = screen.getByLabelText("Edit segment text");
+    fireEvent.change(input, { target: { value: "draft" } });
+
+    let notPrevented = false;
+    await act(async () => {
+      notPrevented = fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    });
+
+    expect(notPrevented).toBe(true);
+    expect(callsTo("undo")).toEqual([]);
+    expect(screen.getByLabelText("Edit segment text")).toHaveValue("draft");
+  });
+
+  it.each([
+    ["textarea", "<textarea></textarea>"],
+    ["select", "<select></select>"],
+    ["contenteditable", '<div contenteditable="true"><b></b></div>'],
+  ])("ignores the shortcuts in a %s", async (_name, html) => {
+    await open();
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.append(host);
+
+    const field = host.querySelector("b") ?? host.firstElementChild!;
+    await press(field, { key: "z", metaKey: true });
+    await press(field, { key: "Z", metaKey: true, shiftKey: true });
+    host.remove();
+
+    expect(callsTo("undo")).toEqual([]);
+    expect(callsTo("redo")).toEqual([]);
+  });
+
+  it("undo_refreshes_only_when_applied", async () => {
+    await open();
+    overrides.undo = () => false;
+    await press(window, { key: "z", ctrlKey: true });
+    expect(callsTo("undo")).toEqual([{ transcriptId: "a" }]);
+    expect(callsTo("get_transcript")).toHaveLength(1);
+
+    overrides.undo = () => {
+      database.a[2] = "undone";
+      return true;
+    };
+    await press(window, { key: "z", metaKey: true });
+
+    expect(callsTo("get_transcript")).toHaveLength(2);
+    expect(screen.getByText("undone")).toBeInTheDocument();
+    expect(mocks.waveformMounts).toHaveBeenCalledTimes(1);
+  });
+
+  it("redoes with Shift, which reports the key in upper case", async () => {
+    await open();
+    overrides.redo = () => true;
+
+    await press(window, { key: "Z", ctrlKey: true, shiftKey: true });
+
+    expect(callsTo("redo")).toEqual([{ transcriptId: "a" }]);
+    expect(callsTo("undo")).toEqual([]);
+    expect(callsTo("get_transcript")).toHaveLength(2);
+  });
+
+  it("shows a message when undo or redo is rejected", async () => {
+    await open();
+    overrides.undo = overrides.redo = () => {
+      throw databaseError("disk I/O error");
+    };
+
+    await press(window, { key: "z", ctrlKey: true });
+    await press(window, { key: "Z", ctrlKey: true, shiftKey: true });
+
+    expect(mocks.toast.error.mock.calls.map(([message]) => message)).toEqual([
+      "Could not undo: disk I/O error",
+      "Could not redo: disk I/O error",
+    ]);
+    expect(callsTo("get_transcript")).toHaveLength(1);
+  });
+
+  it("does not reload a transcript that was left while undo was running", async () => {
+    const undo = deferred<boolean>();
+    overrides.undo = () => undo.promise;
+    await open("/library/a");
+    await press(window, { key: "z", ctrlKey: true });
+    await goTo("/library/b");
+
+    await act(async () => undo.resolve(true));
+
+    expect(callsTo("get_transcript")).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(screen.getByText("Title b")).toBeInTheDocument();
+  });
+});

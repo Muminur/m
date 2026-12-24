@@ -235,6 +235,8 @@
   },
   "transcript": {
     "not_found": "This transcript is in the trash or has been deleted.",
+    "undo_failed": "Could not undo: {{error}}",
+    "redo_failed": "Could not redo: {{error}}",
     "retry": "Retry"
   },
   "auto_translate": {

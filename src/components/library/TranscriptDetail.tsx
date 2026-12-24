@@ -9,6 +9,7 @@ import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
 import { useTranslation } from "react-i18next";
 import { Clock, FileText, Loader2 } from "lucide-react";
 import type { Segment } from "@/lib/types";
+import { formatError } from "@/lib/formatError";
 import { PerformanceBar } from "@/components/transcription/PerformanceBar";
 import { FindReplace, type FindMatch } from "@/components/editor/FindReplace";
 import { Waveform, type WaveformHandle } from "@/components/editor/Waveform";
@@ -213,16 +214,28 @@ export function TranscriptDetail() {
   useEffect(() => {
     if (!id) return;
 
-    const handleKeyDown = async (e: KeyboardEvent) => {
+    const applyHistory = async (command: "undo" | "redo") => {
+      try {
+        const applied = await invoke<boolean>(command, { transcriptId: id });
+        if (applied) await refreshTranscript(id);
+      } catch (err) {
+        const values = { error: formatError(err) };
+        toast.error(
+          command === "undo"
+            ? t("transcript.undo_failed", values)
+            : t("transcript.redo_failed", values)
+        );
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey) {
-        if (e.key === "z" && !e.shiftKey) {
+        // With Shift held (or Caps Lock on) the key is reported as "Z".
+        if (e.key.toLowerCase() === "z") {
+          // Text fields keep the browser's own undo.
+          if (isTextField(e.target)) return;
           e.preventDefault();
-          await invoke("undo");
-          await loadTranscript(id);
-        } else if (e.key === "z" && e.shiftKey) {
-          e.preventDefault();
-          await invoke("redo");
-          await loadTranscript(id);
+          void applyHistory(e.shiftKey ? "redo" : "undo");
         } else if (e.key === "f") {
           e.preventDefault();
           if (!isTranscribing) {
@@ -235,7 +248,7 @@ export function TranscriptDetail() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [id, isTranscribing, loadTranscript]);
+  }, [id, isTranscribing, refreshTranscript, t]);
 
   const handleSeek = useCallback((timeMs: number) => {
     waveformRef.current?.seekTo(timeMs);
@@ -476,6 +489,14 @@ function formatMs(ms: number): string {
   const m = Math.floor(s / 60);
   const sec = s % 60;
   return `${m}:${String(sec).padStart(2, "0")}`;
+}
+
+function isTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !==
+      null
+  );
 }
 
 function escapeRegExp(value: string): string {

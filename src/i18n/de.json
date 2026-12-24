@@ -235,6 +235,8 @@
   },
   "transcript": {
     "not_found": "Dieses Transkript liegt im Papierkorb oder wurde gelöscht.",
+    "undo_failed": "Rückgängigmachen fehlgeschlagen: {{error}}",
+    "redo_failed": "Wiederholen fehlgeschlagen: {{error}}",
     "retry": "Erneut versuchen"
   },
   "auto_translate": {
