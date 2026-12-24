@@ -1,4 +1,5 @@
 use crate::audio::decode;
+use crate::database::undo::UndoManager;
 use crate::database::{segments, transcripts, Database};
 use crate::error::{AppError, StorageErrorCode, TranscriptionErrorCode};
 use crate::models::manager::ModelManager;
@@ -8,7 +9,7 @@ use crate::transcription::engine::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// The frontend recognises a busy start by the text "transcription job is
 /// already running" and retries. Do not reword it.
@@ -569,6 +570,10 @@ fn run_transcription_thread(
         duration_ms,
         output.language.as_deref(),
     )?;
+    // Undo steps recorded before this run refer to the replaced segments.
+    app_handle
+        .state::<UndoManager>()
+        .clear_transcript(transcript_id);
 
     // Step 5: Stream segments to frontend as individual events
     // (whisper processes all at once; we emit them sequentially for real-time feel)

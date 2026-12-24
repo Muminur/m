@@ -1,3 +1,4 @@
+use crate::database::undo::{self, UndoManager};
 use crate::database::{segments, transcripts, Database};
 use crate::error::AppError;
 use crate::models::{manager::ModelManager, registry::ModelInfo};
@@ -279,14 +280,24 @@ pub async fn list_transcripts(
     }))
 }
 
+/// Change a segment's text. Edits with the same `undo_group`, such as those of
+/// one Replace All, are undone and redone as one step.
 #[command]
 pub async fn update_segment(
     segment_id: String,
     text: String,
+    undo_group: Option<String>,
     db: State<'_, Arc<Database>>,
+    undo_mgr: State<'_, UndoManager>,
 ) -> Result<(), AppError> {
-    let conn = db.get()?;
-    segments::update_text(&conn, &segment_id, &text)
+    let mut conn = db.get()?;
+    undo::edit_text(
+        &mut conn,
+        &undo_mgr,
+        &segment_id,
+        &text,
+        undo_group.as_deref(),
+    )
 }
 
 #[cfg(test)]
