@@ -64,7 +64,7 @@ Models are downloaded separately and are not bundled with the app:
 - **Single-instance state** — a second launch focuses the running app, and recording state remains synchronized across the main and floating webviews.
 - **Transcription progress** — progress is shown while a job runs and the segments appear when it finishes; completion, cancellation, and structured errors are correlated to the correct job.
 - **Transcript library** — sort transcripts, load more in pages of 50, star or unstar them, move them to Trash, restore them, and permanently delete them. Trashed items are auto-purged after 30 days.
-- **Waveform and transcript editing** — play and seek recorded audio, click a segment to seek, edit segment text inline, use case-aware find and replace, and undo or redo (Cmd/Ctrl+Z, with Shift to redo).
+- **Waveform and transcript editing** — play and seek recorded audio, click a segment to seek, edit segment text inline, use case-aware find and replace, and undo or redo (Cmd/Ctrl+Z, with Shift to redo). Each segment also has seek and edit buttons that work from the keyboard.
 - **Offline translation on macOS** — download the optional NLLB-200 int8 model, view cached dual subtitles, copy the translation, and optionally translate each completed transcript automatically. Editing a segment discards its cached translation.
 - **Watch folders on macOS** — monitor configured folders and transcribe, in the background and with a selected language/model, the supported audio files that arrive while the app is running, once they stop changing.
 - **Optional YouTube import on macOS** — download the audio of one video and then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
@@ -278,7 +278,7 @@ e2e/                    # Playwright specs and a stand-in for the Tauri backend
 scripts/
   install.sh            # One-liner macOS installer (downloads latest DMG from GitHub Releases)
   reinstall.sh          # Rebuild from source and reinstall to /Applications
-  clean-build-verify.sh # Clean rebuild that runs every check
+  clean-build-verify.sh # Clean rebuild with lint, type check, tests and app build
   generate-updater-keys.sh # Updater signing key pair
 
 workers/
@@ -287,12 +287,12 @@ workers/
 
 ## Scripts
 
-| Script                             | Purpose                                                                                                                                        |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/install.sh`               | Detect Mac architecture, download the latest compatible DMG, and install to `/Applications`                                                    |
-| `scripts/reinstall.sh`             | Build from source, then replace the installed app, keeping user data (`--skip-build`, `--launch`, `--delete-data`, `--keep-data`)              |
-| `scripts/clean-build-verify.sh`    | Clean rebuild with every check: type check, ESLint, Vitest, Prettier, `cargo fmt`, Clippy, Rust tests, the app build, and the Playwright specs |
-| `scripts/generate-updater-keys.sh` | Generate Tauri updater signing key pair                                                                                                        |
+| Script                             | Purpose                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/install.sh`               | Detect Mac architecture, download the latest compatible DMG, and install to `/Applications`                                        |
+| `scripts/reinstall.sh`             | Build from source, then replace the installed app, keeping user data (`--skip-build`, `--launch`, `--delete-data`, `--keep-data`)  |
+| `scripts/clean-build-verify.sh`    | Clean rebuild, then type check, ESLint, Vitest, Prettier, `cargo fmt`, Clippy, Rust tests, the app build, and the Playwright specs |
+| `scripts/generate-updater-keys.sh` | Generate Tauri updater signing key pair                                                                                            |
 
 ## CI / CD
 
@@ -302,6 +302,7 @@ workers/
 | --------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Rust Checks           | `macos-latest`   | `cargo fmt --check`, Clippy (warnings fail), `cargo test --lib`                                                  |
 | Rust Checks (Windows) | `windows-latest` | Clippy and `cargo test --lib`                                                                                    |
+| Minimum Rust Version  | `ubuntu-latest`  | Fails if a locked dependency declares a newer Rust than the `rust-version` in `src-tauri/Cargo.toml`             |
 | Frontend Checks       | `ubuntu-latest`  | `tsc --noEmit`, Vitest, ESLint, Prettier                                                                         |
 | Playwright E2E        | `ubuntu-24.04`   | The `e2e/` specs in Chromium                                                                                     |
 | Updater Worker        | `ubuntu-latest`  | Type check and tests of `workers/updater`                                                                        |
