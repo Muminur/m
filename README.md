@@ -6,6 +6,8 @@ A local-first macOS transcription and translation app built with Tauri 2, React 
 
 **Latest stable release: v1.0.2.** The one-line installer always installs the latest published release, currently v1.0.2. The rest of this README describes the current source, which is ahead of that release: for example, v1.0.2 does not recover an interrupted recording, has no button to cancel a transcription, does not queue a recording behind a running transcription, and lists only the first 50 transcripts.
 
+**If you use v1.0.2:** **Delete permanently** in the Trash deletes the transcript and its recording at once, even if you then cancel the confirmation. The current source waits for your answer.
+
 ### Release highlights (v1.0.2)
 
 - Network policy controls (Offline, Local Only, Allow All) to restrict network activity.
@@ -40,7 +42,7 @@ Visit [Releases](https://github.com/Muminur/m/releases) and download the DMG for
 
 Run `WhisperDesk_*_x64-setup.exe` from the [latest release](https://github.com/Muminur/m/releases/latest).
 
-The current Windows build supports the desktop shell and Windows audio capture, but it does **not** include local Whisper inference or offline NLLB translation. Local file/recording transcription is currently supported on macOS only.
+The current Windows build supports the desktop shell and Windows audio capture, but it does **not** include local Whisper inference or offline NLLB translation, and it cannot save API keys. All three need macOS in this version. In the current source, the pages concerned say so and disable those controls, while recording and the YouTube audio download still work; see [what works on Windows](docs/INSTALLATION.md#what-works-on-windows).
 
 For Gatekeeper help, model setup, source builds, upgrades, and [troubleshooting](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), see the [installation guide](docs/INSTALLATION.md).
 
@@ -55,28 +57,28 @@ Models are downloaded separately and are not bundled with the app:
 ## Features
 
 - **Local file transcription on macOS** — transcribe MP3, WAV, M4A, FLAC, OGG, and OGA files on-device, with native file drop and click-to-select workflows, a choice of language (or translation to English), a progress bar, and **Cancel**.
-- **Model manager** — download (an interrupted download resumes), SHA-256 verify, choose a default, and manage Whisper models from tiny through large-v3.
+- **Model manager on macOS** — download (an interrupted download resumes), SHA-256 verify, choose a default, and manage Whisper models from tiny through large-v3.
 - **Hardware-aware inference** — Apple Silicon can use Metal; Intel Macs use CPU and cannot select an unsupported Metal backend.
-- **Recording** — select a microphone, monitor the live level, and start, pause, resume, or stop from the main window or the tray. On macOS, transcription starts when you stop; if another transcription is running, the recording waits its turn.
-- **Recording recovery** — if the app or the computer stops during a recording, the audio is repaired and added to the library at the next start. Quitting while recording saves it first.
+- **Recording** — select a microphone, monitor the live level, and start, pause, resume, or stop from the main window or the tray. On macOS, transcription starts when you stop; if another transcription is running, the recording waits its turn. On Windows the recording is saved to the library without text.
+- **Recording recovery** — if the app or the computer stops during a recording, the audio is repaired at the next start and added to the library, dated when it was recorded and marked **(recovered)**. Quitting while recording saves it first.
 - **Windows audio capture** — WASAPI system and combined microphone/system recording are available on Windows and disabled on macOS; the current Windows binary cannot locally transcribe those recordings.
 - **Tray and floating recorder** — record from the menu bar (system tray on Windows) or a small draggable control; on macOS it follows every Space and stays above fullscreen apps. Closing the main window leaves the app running in the tray.
 - **Single-instance state** — a second launch focuses the running app, and recording state remains synchronized across the main and floating webviews.
 - **Transcription progress** — progress is shown while a job runs and the segments appear when it finishes; completion, cancellation, and structured errors are correlated to the correct job.
-- **Transcript library** — sort transcripts, load more in pages of 50, star or unstar them, move them to Trash, restore them, and permanently delete them. Trashed items are auto-purged after 30 days.
+- **Transcript library** — sort transcripts, load more in pages of 50, star or unstar them, move them to Trash, restore them, and permanently delete them after a confirmation. Trashed items are auto-purged after 30 days.
 - **Waveform and transcript editing** — play and seek recorded audio, click a segment to seek, edit segment text inline, use case-aware find and replace, and undo or redo (Cmd/Ctrl+Z, with Shift to redo). Each segment also has seek and edit buttons that work from the keyboard.
 - **Offline translation on macOS** — download the optional NLLB-200 int8 model, view cached dual subtitles, copy the translation, and optionally translate each completed transcript automatically. Editing a segment discards its cached translation.
 - **Watch folders on macOS** — monitor configured folders and transcribe, in the background and with a selected language/model, the supported audio files that arrive while the app is running, once they stop changing.
-- **Optional YouTube import on macOS** — download the audio of one video and then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
-- **Secure settings** — on macOS, provider API keys are stored in the system Keychain. A settings file that cannot be understood is kept aside, not silently overwritten.
-- **Updates** — signed-release update checks at startup and from Settings, an About dialog, light/dark/system themes, and English/Dutch/German UI strings.
+- **Optional YouTube import** — download the audio of one video; on macOS you can then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
+- **Secure settings** — on macOS, provider API keys are stored in the system Keychain. A settings file that cannot be read or understood is not silently overwritten: the app starts with the default settings, offline, and says which file it was.
+- **Updates** — signed-release update checks at startup and from Settings, an About dialog, light/dark/system themes, and an interface in English, Dutch, or German (the tray menu and messages from the backend are in English).
 
 ### Not available yet
 
 The repository contains code for much of the following, but the app does not offer it:
 
 - Live captions, batch transcription, and AI summaries, prompts, and other actions. API keys saved under **Settings → API Keys** are not used by any feature yet.
-- Sending a transcript to Notion, Obsidian, or a webhook. The Integrations page saves keys and destinations; only the DeepL test translation works (on macOS).
+- Sending a transcript to Notion, Obsidian, or a webhook. On macOS the Integrations page saves keys and destinations; only the DeepL test translation works.
 - Exporting a transcript to a file, and searching the library.
 - Folders, tags and smart folders, speaker diarization, and cloud transcription.
 - `whisperdesk://` deep links, global keyboard shortcuts, and dictation.
@@ -227,7 +229,7 @@ src/                    # React frontend
     ai/                 # AiPanel, ProviderSelector (not shown in the app yet)
     batch/              # BatchDashboard, BatchJobCard
     captions/           # CaptionOverlay, CaptionControls, SpotlightBar (not shown in the app yet)
-    common/             # Layout, Sidebar, AboutDialog, ErrorBoundary
+    common/             # Layout, Sidebar, AboutDialog, ErrorBoundary, ErrorScreen, PlatformNotice
     editor/             # Waveform, TranscriptView, SegmentEditor, FindReplace, DualSubtitles, VideoPlayer, SpeakerLabels
     export/             # ExportDialog (not shown in the app yet)
     integrations/       # IntegrationWizard and its tabs
@@ -236,7 +238,7 @@ src/                    # React frontend
     settings/           # Default model, acceleration, API keys, translation, language, network, watch folders, updates
     transcription/      # DropZone, ModelManager, PerformanceBar, TranscriptionSettings
   constants/            # Language lists
-  hooks/                # usePlayer (wavesurfer.js audio player hook)
+  hooks/                # usePlayer (wavesurfer.js audio player), useUnavailableReason (platform notices)
   i18n/                 # Localization (en.json, nl.json, de.json)
   lib/                  # Shared types, auto-transcribe/translate, and the tray, recording, library, watch-folder and job bridges
   pages/                # AiPage, BatchPage, CaptionsPage, IntegrationsPage, SettingsPage
