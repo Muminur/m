@@ -237,6 +237,10 @@
     "not_found": "This transcript is in the trash or has been deleted.",
     "undo_failed": "Could not undo: {{error}}",
     "redo_failed": "Could not redo: {{error}}",
+    "replaced_one": "Replaced {{count}} occurrence",
+    "replaced_other": "Replaced {{count}} occurrences",
+    "replace_stopped_one": "Replace All stopped early after {{count}} replacement: {{error}}",
+    "replace_stopped_other": "Replace All stopped early after {{count}} replacements: {{error}}",
     "retry": "Retry"
   },
   "auto_translate": {

@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -411,5 +411,77 @@ describe("undo and redo shortcuts", () => {
 
     expect(callsTo("get_transcript")).toEqual([{ id: "a" }, { id: "b" }]);
     expect(screen.getByText("Title b")).toBeInTheDocument();
+  });
+});
+
+describe("replace all", () => {
+  it("records one undo group, reloads in place and reports the count", async () => {
+    await open();
+    await openFindBar("Jon", "John");
+    await click("Replace All");
+
+    const updates = callsTo("update_segment");
+    expect(updates).toEqual([
+      { segmentId: "a-s0", text: "one John", undoGroup: expect.any(String) },
+      { segmentId: "a-s1", text: "two John John", undoGroup: expect.any(String) },
+    ]);
+    expect(updates[1].undoGroup).toBe(updates[0].undoGroup);
+    expect(callsTo("get_transcript")).toHaveLength(2);
+    expect(screen.getByText("two John John")).toBeInTheDocument();
+    expect(mocks.toast.success).toHaveBeenCalledWith("Replaced 3 occurrences");
+    expect(screen.getByPlaceholderText("Find...")).toHaveValue("Jon");
+
+    await openFindBar("three", "3");
+    await click("Replace All");
+    expect(callsTo("update_segment")[2].undoGroup).not.toBe(updates[0].undoGroup);
+    expect(mocks.toast.success).toHaveBeenLastCalledWith("Replaced 1 occurrence");
+  });
+
+  it("reloads and says that it stopped early after a failure partway", async () => {
+    await open();
+    await openFindBar("Jon", "John");
+    overrides.update_segment = (args) => {
+      if (args.segmentId === "a-s1") throw databaseError("disk full");
+      return backend("update_segment", args);
+    };
+    await click("Replace All");
+
+    expect(screen.getByText("one John")).toBeInTheDocument();
+    expect(document.querySelector('[data-segment-id="a-s1"]')).toHaveTextContent("two Jon Jon");
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      "Replace All stopped early after 1 replacement: disk full",
+      expect.anything()
+    );
+  });
+
+  it("skips the reload when another transcript was opened meanwhile", async () => {
+    const update = deferred<void>();
+    await open("/library/a");
+    await openFindBar("three", "3");
+    overrides.update_segment = () => update.promise;
+    await click("Replace All");
+    await goTo("/library/b");
+
+    await act(async () => update.resolve());
+
+    expect(callsTo("get_transcript")).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(screen.getByText("Title b")).toBeInTheDocument();
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalled());
+  });
+
+  it("does not undo half of a replacement that is still running", async () => {
+    const update = deferred<void>();
+    await open();
+    await openFindBar("three", "3");
+    overrides.update_segment = () => update.promise;
+    await click("Replace All");
+
+    await press(window, { key: "z", ctrlKey: true });
+    expect(callsTo("undo")).toEqual([]);
+
+    await act(async () => update.resolve());
+    await press(window, { key: "z", ctrlKey: true });
+    expect(callsTo("undo")).toHaveLength(1);
   });
 });

@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   emit: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("sonner", () => ({
-  toast: { error: mockToastError, warning: vi.fn() },
+  toast: { error: mockToastError, warning: vi.fn(), success: vi.fn() },
 }));
 
 // Mock i18n
@@ -339,7 +339,12 @@ describe("TranscriptDetail", () => {
 
     await waitFor(() => {
       const updateCalls = mockInvoke.mock.calls.filter(([command]) => command === "update_segment");
-      expect(updateCalls).toEqual([["update_segment", { segmentId: "s1", text: "Hello planet" }]]);
+      expect(updateCalls).toEqual([
+        [
+          "update_segment",
+          { segmentId: "s1", text: "Hello planet", undoGroup: expect.any(String) },
+        ],
+      ]);
     });
   });
 

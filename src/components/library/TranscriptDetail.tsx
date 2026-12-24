@@ -35,6 +35,9 @@ interface TranscriptionCompleteEvent {
   durationMs: number;
 }
 
+/** Makes each Replace All's undo group unique. */
+let replaceAllCount = 0;
+
 export function TranscriptDetail() {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
@@ -73,6 +76,7 @@ export function TranscriptDetail() {
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const [viewMode, setViewMode] = useState<"original" | "translated">("original");
   const waveformRef = useRef<WaveformHandle>(null);
+  const isReplacingAllRef = useRef(false);
 
   // During transcription: show streaming segments before DB data is available
   const displaySegments: Segment[] =
@@ -235,6 +239,8 @@ export function TranscriptDetail() {
           // Text fields keep the browser's own undo.
           if (isTextField(e.target)) return;
           e.preventDefault();
+          // Undoing now would split the replacement into two steps.
+          if (isReplacingAllRef.current) return;
           void applyHistory(e.shiftKey ? "redo" : "undo");
         } else if (e.key === "f") {
           e.preventDefault();
@@ -294,14 +300,41 @@ export function TranscriptDetail() {
       throw new Error("Wait for transcription to finish before editing segments.");
     }
 
+    if (!id || isReplacingAllRef.current) return;
+
     const regex = new RegExp(escapeRegExp(oldText), caseSensitive ? "g" : "gi");
-    for (const segment of displaySegments) {
-      const updated = segment.text.replace(regex, () => newText);
-      if (updated !== segment.text) {
-        await invoke("update_segment", { segmentId: segment.id, text: updated });
+    // Edits with the same group are undone as one step.
+    const undoGroup = `replace-all-${Date.now()}-${++replaceAllCount}`;
+    let replaced = 0;
+    let failure: string | null = null;
+    isReplacingAllRef.current = true;
+    try {
+      for (const segment of displaySegments) {
+        let inSegment = 0;
+        const updated = segment.text.replace(regex, (match) => {
+          if (match !== newText) inSegment += 1;
+          return newText;
+        });
+        if (inSegment === 0) continue;
+        await invoke("update_segment", { segmentId: segment.id, text: updated, undoGroup });
+        replaced += inSegment;
       }
+    } catch (err) {
+      failure = formatError(err);
+    } finally {
+      isReplacingAllRef.current = false;
     }
-    if (id) await loadTranscript(id);
+
+    // Also after a failure, because the segments before it have changed. Does
+    // nothing if another transcript was opened meanwhile.
+    await refreshTranscript(id);
+    if (failure === null) {
+      toast.success(t("transcript.replaced", { count: replaced }));
+    } else {
+      toast.error(t("transcript.replace_stopped", { count: replaced, error: failure }), {
+        duration: 10000,
+      });
+    }
   };
 
   const handleSaveSegment = async (segmentId: string, text: string) => {

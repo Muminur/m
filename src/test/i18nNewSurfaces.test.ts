@@ -12,6 +12,7 @@ const newSurfaceSections = [
   "integrations",
   "watch_folders",
   "transcription_jobs",
+  "transcript",
   "auto_translate",
 ] as const;
 

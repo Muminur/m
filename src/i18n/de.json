@@ -237,6 +237,10 @@
     "not_found": "Dieses Transkript liegt im Papierkorb oder wurde gelöscht.",
     "undo_failed": "Rückgängigmachen fehlgeschlagen: {{error}}",
     "redo_failed": "Wiederholen fehlgeschlagen: {{error}}",
+    "replaced_one": "{{count}} Vorkommen ersetzt",
+    "replaced_other": "{{count}} Vorkommen ersetzt",
+    "replace_stopped_one": "„Alle ersetzen“ wurde nach {{count}} Ersetzung vorzeitig beendet: {{error}}",
+    "replace_stopped_other": "„Alle ersetzen“ wurde nach {{count}} Ersetzungen vorzeitig beendet: {{error}}",
     "retry": "Erneut versuchen"
   },
   "auto_translate": {

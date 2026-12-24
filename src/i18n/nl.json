@@ -237,6 +237,10 @@
     "not_found": "Dit transcript staat in de prullenbak of is verwijderd.",
     "undo_failed": "Ongedaan maken is mislukt: {{error}}",
     "redo_failed": "Opnieuw uitvoeren is mislukt: {{error}}",
+    "replaced_one": "{{count}} keer vervangen",
+    "replaced_other": "{{count}} keer vervangen",
+    "replace_stopped_one": "Alles vervangen is voortijdig gestopt na {{count}} vervanging: {{error}}",
+    "replace_stopped_other": "Alles vervangen is voortijdig gestopt na {{count}} vervangingen: {{error}}",
     "retry": "Opnieuw proberen"
   },
   "auto_translate": {
