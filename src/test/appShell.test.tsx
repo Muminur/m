@@ -121,8 +121,10 @@ describe("App shell", () => {
 
     act(() => emit("transcription:complete", { jobId: "job-1", transcriptId: "t-1" }));
 
-    await vi.waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith("list_transcripts", expect.anything())
+    // The refresh is debounced on a real timer.
+    await vi.waitFor(
+      () => expect(invokeMock).toHaveBeenCalledWith("list_transcripts", expect.anything()),
+      { timeout: 3000 }
     );
   });
 
