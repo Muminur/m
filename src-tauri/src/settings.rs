@@ -1,8 +1,14 @@
 use crate::error::{AppError, StorageErrorCode};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 use std::fmt;
-use std::path::PathBuf;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -106,6 +112,233 @@ impl Default for AppSettings {
     }
 }
 
+/// What had to be repaired while loading, so that the user can be told.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Recovery {
+    /// The file did not hold settings. It was moved to `backup`, or left in
+    /// place if that failed, and the defaults are in use.
+    Corrupt {
+        path: PathBuf,
+        backup: Option<PathBuf>,
+    },
+    /// The file could not be read. It was left alone and the defaults are in
+    /// use.
+    Unreadable { path: PathBuf, reason: String },
+    /// The values of `fields` were not accepted and have been reset. The
+    /// original file was copied to `backup`.
+    Reset {
+        fields: Vec<String>,
+        backup: Option<PathBuf>,
+    },
+}
+
+/// Waits between attempts while another process (antivirus, backup, indexer)
+/// may be holding the file: about a third of a second in total.
+const BUSY_RETRY_DELAYS_MS: [u64; 5] = [10, 20, 40, 80, 160];
+
+fn retry_while_busy<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for delay in BUSY_RETRY_DELAYS_MS {
+        match operation() {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    operation()
+}
+
+/// Replace `path` with what `write` produces. A crash, a full disk or any
+/// other failure part way leaves the previous file as it was.
+fn write_atomically(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let directory = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(directory)?;
+    // `make_in` rather than `NamedTempFile::new_in`: the latter creates files
+    // marked temporary on Windows and private to the owner elsewhere, and the
+    // settings file would inherit that.
+    let mut temporary = tempfile::Builder::new()
+        .prefix("settings-")
+        .suffix(".tmp")
+        .make_in(directory, |candidate| {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(candidate)
+        })?;
+    write(temporary.as_file_mut())?;
+    temporary.as_file().sync_all()?;
+    // Closes the handle. Dropping the path removes the file if it still exists.
+    let temporary = temporary.into_temp_path();
+    // `rename` rather than `persist`: on Windows the latter cannot replace a
+    // file that anything has open, even a reader that allows deletion.
+    retry_while_busy(|| std::fs::rename(&temporary, path))
+}
+
+/// The settings object in `bytes`, or `None` if they do not hold one.
+fn parse_object(bytes: &[u8]) -> Option<Map<String, Value>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    // Windows editors may put a byte order mark in front.
+    match serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text)) {
+        Ok(Value::Object(object)) => Some(object),
+        _ => None,
+    }
+}
+
+/// Copy `stored` onto `fallback` one field at a time, keeping each value that
+/// `T` accepts. Returns the result and the names of the rejected fields.
+fn overlay_valid_fields<T>(fallback: &T, stored: &Map<String, Value>) -> (Value, Vec<String>)
+where
+    T: Serialize + DeserializeOwned,
+{
+    let mut merged = serde_json::to_value(fallback).unwrap_or_default();
+    let mut rejected = Vec::new();
+    for (name, value) in stored {
+        let mut candidate = merged.clone();
+        candidate[name] = value.clone();
+        if T::deserialize(&candidate).is_ok() {
+            merged = candidate;
+        } else {
+            rejected.push(name.clone());
+        }
+    }
+    (merged, rejected)
+}
+
+/// Keep every folder entry that still names a path. Values that cannot be read
+/// are dropped, and a folder is only watched if its entry clearly says so.
+fn repair_watch_folders(stored: &Value) -> Value {
+    stored
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let entry = entry.as_object()?;
+            let unwatched = WatchFolderConfig {
+                path: entry.get("path")?.as_str()?.to_string(),
+                model_id: None,
+                language: None,
+                enabled: false,
+            };
+            Some(overlay_valid_fields(&unwatched, entry).0)
+        })
+        .collect()
+}
+
+/// Build settings from `stored` so that one bad value costs only that value.
+/// Returns the settings and the names of the fields that were reset.
+fn repair(stored: &Map<String, Value>) -> (AppSettings, Vec<String>) {
+    let (mut merged, rejected) = overlay_valid_fields(&AppSettings::default(), stored);
+    for name in &rejected {
+        match name.as_str() {
+            // A network choice that cannot be understood must not open the
+            // network, so this one does not fall back to its default.
+            "network_policy" => merged[name] = json!(NetworkPolicy::Offline),
+            "watch_folders" => merged[name] = repair_watch_folders(&stored[name]),
+            _ => {}
+        }
+    }
+    let settings = serde_json::from_value(merged).unwrap_or_else(|_| AppSettings {
+        network_policy: NetworkPolicy::Offline,
+        ..AppSettings::default()
+    });
+    (settings, rejected)
+}
+
+/// A free name next to `path` under which to keep a file that could not be
+/// used: `settings.json.<label>-<unix seconds>`.
+fn backup_path(path: &Path, label: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(".{label}-{}", chrono::Utc::now().timestamp()));
+    let mut candidate = PathBuf::from(&name);
+    let mut attempt = 1;
+    while candidate.exists() {
+        let mut numbered = name.clone();
+        numbered.push(format!("-{attempt}"));
+        candidate = PathBuf::from(numbered);
+        attempt += 1;
+    }
+    candidate
+}
+
+fn setting_label(field: &str) -> &str {
+    match field {
+        "theme" => "Theme",
+        "language" => "Language",
+        "default_model_id" => "Default model",
+        "network_policy" => "Network access",
+        "logs_enabled" => "Logging",
+        "watch_folders" => "Watch folders",
+        "show_onboarding" => "Welcome screen",
+        "global_shortcut_transcribe" => "Transcription shortcut",
+        "global_shortcut_dictate" => "Dictation shortcut",
+        "acceleration_backend" => "Hardware acceleration",
+        "auto_translate" => "Automatic translation",
+        "auto_translate_target_lang" => "Translation language",
+        other => other,
+    }
+}
+
+/// The text of the one-time notice about settings that had to be recovered.
+/// Plain English: it can appear before any interface language is known.
+fn recovery_message(recovery: &Recovery) -> String {
+    const NETWORK_RESET: &str = "This includes the network setting: internet access is allowed \
+        again. If you had chosen Offline or Local only, set it again in Settings.";
+    match recovery {
+        Recovery::Corrupt { path, backup } => {
+            let old_file = match backup {
+                Some(backup) => format!("The old file was kept here:\n{}", backup.display()),
+                None => format!(
+                    "The old file could not be moved, and changing a setting will replace it:\n{}",
+                    path.display()
+                ),
+            };
+            format!(
+                "WhisperDesk could not understand its settings file, so it is using the default \
+                 settings.\n\n{NETWORK_RESET}\n\n{old_file}"
+            )
+        }
+        Recovery::Unreadable { path, reason } => format!(
+            "WhisperDesk could not open its settings file, so it is using the default settings \
+             for now.\n\n{NETWORK_RESET}\n\nThe file was not changed, but changing a setting will \
+             replace it:\n{}\n\nReason: {reason}",
+            path.display()
+        ),
+        Recovery::Reset { fields, backup } => {
+            let labels: Vec<&str> = fields.iter().map(|field| setting_label(field)).collect();
+            let mut message = format!(
+                "Some settings could not be read and were reset: {}.",
+                labels.join(", ")
+            );
+            if fields.iter().any(|field| field == "network_policy") {
+                message.push_str(
+                    "\n\nNetwork access is now Offline, so that nothing is sent by mistake. You \
+                     can change this in Settings.",
+                );
+            }
+            match backup {
+                Some(backup) => message.push_str(&format!(
+                    "\n\nA copy of the old file was kept here:\n{}",
+                    backup.display()
+                )),
+                None => message.push_str("\n\nThe file itself was not changed."),
+            }
+            message
+        }
+    }
+}
+
+/// Tell the user without holding up startup: the dialog gets its own thread.
+fn show_recovery_notice(app: &AppHandle, recovery: &Recovery) {
+    app.dialog()
+        .message(recovery_message(recovery))
+        .title("WhisperDesk settings")
+        .kind(MessageDialogKind::Warning)
+        .show(|_| {});
+}
+
 impl AppSettings {
     fn settings_path(app: &AppHandle) -> Result<PathBuf, AppError> {
         app.path()
@@ -117,45 +350,111 @@ impl AppSettings {
             })
     }
 
+    /// Load the app's settings, telling the user if anything had to be
+    /// recovered. Only a missing config directory is an error.
     pub fn load(app: &AppHandle) -> Result<Self, AppError> {
-        let path = Self::settings_path(app)?;
-
-        if !path.exists() {
-            let settings = AppSettings::default();
-            settings.save(app)?;
-            return Ok(settings);
+        let (settings, recovery) = Self::load_from(&Self::settings_path(app)?);
+        if let Some(recovery) = recovery {
+            show_recovery_notice(app, &recovery);
         }
-
-        let content = std::fs::read_to_string(&path).map_err(|e| AppError::StorageError {
-            code: StorageErrorCode::IoError,
-            message: format!("Failed to read settings: {}", e),
-        })?;
-
-        serde_json::from_str(&content).map_err(|e| AppError::StorageError {
-            code: StorageErrorCode::IoError,
-            message: format!("Failed to parse settings: {}", e),
-        })
+        Ok(settings)
     }
 
     pub fn save(&self, app: &AppHandle) -> Result<(), AppError> {
-        let path = Self::settings_path(app)?;
+        self.save_to(&Self::settings_path(app)?)
+    }
 
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::IoError,
-                message: format!("Failed to create config dir: {}", e),
-            })?;
+    /// Read the settings at `path`. This never fails: whatever cannot be used
+    /// is replaced, and the returned [`Recovery`] says what happened.
+    pub fn load_from(path: &Path) -> (Self, Option<Recovery>) {
+        let bytes = match retry_while_busy(|| std::fs::read(path)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let settings = Self::default();
+                settings.save_or_warn(path);
+                return (settings, None);
+            }
+            Err(error) => {
+                tracing::error!(%error, path = %path.display(), "could not read the settings file");
+                let recovery = Recovery::Unreadable {
+                    path: path.to_path_buf(),
+                    reason: error.to_string(),
+                };
+                return (Self::default(), Some(recovery));
+            }
+        };
+
+        match parse_object(&bytes) {
+            Some(stored) => Self::from_stored(path, &stored),
+            None => Self::replace_corrupt(path),
+        }
+    }
+
+    /// Settings from a file that holds a JSON object.
+    fn from_stored(path: &Path, stored: &Map<String, Value>) -> (Self, Option<Recovery>) {
+        let (settings, fields) = repair(stored);
+        if fields.is_empty() {
+            return (settings, None);
         }
 
+        // The original is copied before it is saved over, so that a value
+        // from a newer version is not lost for good.
+        let copy = backup_path(path, "invalid");
+        let backup = match std::fs::copy(path, &copy) {
+            Ok(_) => {
+                settings.save_or_warn(path);
+                Some(copy)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not back up the settings file");
+                None
+            }
+        };
+        tracing::warn!(?fields, ?backup, "reset settings that could not be read");
+        (settings, Some(Recovery::Reset { fields, backup }))
+    }
+
+    /// Move a file that does not hold settings out of the way and start over.
+    fn replace_corrupt(path: &Path) -> (Self, Option<Recovery>) {
+        let settings = Self::default();
+        let aside = backup_path(path, "corrupt");
+        let backup = match retry_while_busy(|| std::fs::rename(path, &aside)) {
+            Ok(()) => {
+                settings.save_or_warn(path);
+                Some(aside)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not move the corrupt settings file");
+                None
+            }
+        };
+        tracing::error!(path = %path.display(), ?backup, "corrupt settings file; using defaults");
+        let recovery = Recovery::Corrupt {
+            path: path.to_path_buf(),
+            backup,
+        };
+        (settings, Some(recovery))
+    }
+
+    /// Write the settings to `path`, replacing the file in one step.
+    pub fn save_to(&self, path: &Path) -> Result<(), AppError> {
         let content = serde_json::to_string_pretty(self).map_err(|e| AppError::StorageError {
             code: StorageErrorCode::IoError,
             message: format!("Failed to serialize settings: {}", e),
         })?;
 
-        std::fs::write(&path, content).map_err(|e| AppError::StorageError {
-            code: StorageErrorCode::IoError,
-            message: format!("Failed to write settings: {}", e),
+        write_atomically(path, |file| file.write_all(content.as_bytes())).map_err(|e| {
+            AppError::StorageError {
+                code: StorageErrorCode::IoError,
+                message: format!("Failed to write settings: {}", e),
+            }
         })
+    }
+
+    fn save_or_warn(&self, path: &Path) {
+        if let Err(error) = self.save_to(path) {
+            tracing::warn!(%error, "could not save the settings");
+        }
     }
 }
 
@@ -246,5 +545,416 @@ mod tests {
         assert_eq!(json["global_shortcut_transcribe"], "Cmd+Shift+T");
         assert_eq!(json["global_shortcut_dictate"], "Cmd+Shift+D");
         assert_eq!(json["show_onboarding"], false);
+    }
+
+    // ─── Durability (load_from / save_to) ────────────────────────────────
+
+    use std::io::Read;
+
+    fn settings_file(content: &[u8]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, content).unwrap();
+        (dir, path)
+    }
+
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn as_json(settings: &AppSettings) -> Value {
+        serde_json::to_value(settings).unwrap()
+    }
+
+    /// Settings in which every field differs from its default.
+    fn customised() -> AppSettings {
+        AppSettings {
+            theme: Theme::Dark,
+            language: "nl".to_string(),
+            default_model_id: Some("large-v3".to_string()),
+            network_policy: NetworkPolicy::Offline,
+            logs_enabled: false,
+            watch_folders: vec![WatchFolderConfig {
+                path: "/tmp/inbox ü".to_string(),
+                model_id: Some("base".to_string()),
+                language: Some("de".to_string()),
+                enabled: true,
+            }],
+            show_onboarding: false,
+            global_shortcut_transcribe: Some("Cmd+Shift+T".to_string()),
+            global_shortcut_dictate: Some("Cmd+Shift+D".to_string()),
+            acceleration_backend: AccelerationBackend::Cpu,
+            auto_translate: true,
+            auto_translate_target_lang: Some("fr".to_string()),
+        }
+    }
+
+    /// The backup of a corrupt file holds its bytes, and the next start is clean.
+    fn assert_set_aside(content: &[u8]) {
+        let (dir, path) = settings_file(content);
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        let Some(Recovery::Corrupt {
+            backup: Some(backup),
+            ..
+        }) = recovery
+        else {
+            panic!("expected a set-aside file for {content:?}, got {recovery:?}");
+        };
+        let name = backup.file_name().unwrap().to_string_lossy().into_owned();
+        let seconds = name.strip_prefix("settings.json.corrupt-").expect(&name);
+        assert!(seconds.parse::<u64>().is_ok(), "{name}");
+        assert_eq!(backup.parent(), Some(dir.path()));
+        assert_eq!(std::fs::read(&backup).unwrap(), content);
+        assert_eq!(AppSettings::load_from(&path).1, None, "told only once");
+    }
+
+    #[test]
+    fn load_recovers_from_empty_file() {
+        assert_set_aside(b"");
+    }
+
+    #[test]
+    fn load_recovers_from_truncated_json() {
+        assert_set_aside(br#"{"theme":"dark""#);
+    }
+
+    #[test]
+    fn load_sets_aside_content_that_is_not_a_settings_object() {
+        for content in [
+            &b"[]"[..],
+            b"null",
+            b"\"offline\"",
+            b"\xff\xfe{\0}\0",
+            b"\0\0\0\0\0\0",
+        ] {
+            assert_set_aside(content);
+        }
+    }
+
+    #[test]
+    fn unknown_enum_value_resets_only_that_field() {
+        let mut stored = as_json(&customised());
+        stored["theme"] = json!("solarized");
+        let original = stored.to_string();
+        let (_dir, path) = settings_file(original.as_bytes());
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        let mut expected = as_json(&customised());
+        expected["theme"] = json!("system");
+        assert_eq!(as_json(&settings), expected);
+        let Some(Recovery::Reset {
+            fields,
+            backup: Some(backup),
+        }) = recovery
+        else {
+            panic!("expected one reset field, got {recovery:?}");
+        };
+        assert_eq!(fields, ["theme"]);
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), original);
+        let (again, recovery) = AppSettings::load_from(&path);
+        assert_eq!(recovery, None, "told only once");
+        assert_eq!(as_json(&again), expected);
+    }
+
+    #[test]
+    fn bad_network_policy_falls_back_to_offline() {
+        for bad in [json!("proxy_only"), json!(null), json!("Offline"), json!(7)] {
+            let mut stored = as_json(&customised());
+            stored["network_policy"] = bad.clone();
+            let (_dir, path) = settings_file(stored.to_string().as_bytes());
+
+            let (settings, recovery) = AppSettings::load_from(&path);
+
+            assert_eq!(settings.network_policy, NetworkPolicy::Offline, "{bad}");
+            assert_eq!(settings.theme, Theme::Dark, "{bad}");
+            assert!(
+                matches!(&recovery, Some(Recovery::Reset { fields, .. }) if fields == &["network_policy"]),
+                "{bad}: {recovery:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bad_watch_folder_entry_keeps_the_other_folders() {
+        let stored = json!({
+            "network_policy": "local_only",
+            "watch_folders": [
+                {"path": "a", "model_id": "base", "language": null, "enabled": true},
+                {"path": "b", "model_id": "base", "language": ["x"], "enabled": "yes"},
+                {"enabled": true},
+                42
+            ]
+        });
+        let (_dir, path) = settings_file(stored.to_string().as_bytes());
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert_eq!(
+            as_json(&settings)["watch_folders"],
+            json!([
+                {"path": "a", "model_id": "base", "language": null, "enabled": true},
+                {"path": "b", "model_id": "base", "language": null, "enabled": false}
+            ])
+        );
+        assert_eq!(settings.network_policy, NetworkPolicy::LocalOnly);
+        assert!(
+            matches!(&recovery, Some(Recovery::Reset { fields, .. }) if fields == &["watch_folders"]),
+            "{recovery:?}"
+        );
+    }
+
+    #[test]
+    fn watch_folders_that_are_not_a_list_reset_to_none() {
+        let (_dir, path) = settings_file(br#"{"watch_folders":"none","language":"de"}"#);
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert!(settings.watch_folders.is_empty());
+        assert_eq!(settings.language, "de");
+        assert!(
+            matches!(&recovery, Some(Recovery::Reset { fields, .. }) if fields == &["watch_folders"]),
+            "{recovery:?}"
+        );
+    }
+
+    #[test]
+    fn load_missing_file_creates_defaults_without_a_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("not yet created").join("settings.json");
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert_eq!(recovery, None);
+        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        let written: AppSettings =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(as_json(&written), as_json(&settings));
+    }
+
+    #[test]
+    fn load_continues_when_defaults_cannot_be_written() {
+        let (_dir, not_a_directory) = settings_file(b"");
+
+        let (settings, _) = AppSettings::load_from(&not_a_directory.join("settings.json"));
+
+        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+    }
+
+    #[test]
+    fn load_survives_an_unreadable_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::create_dir(&path).unwrap();
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        assert!(
+            matches!(&recovery, Some(Recovery::Unreadable { .. })),
+            "{recovery:?}"
+        );
+        assert!(path.is_dir(), "left as it was");
+    }
+
+    #[test]
+    fn load_accepts_newer_file_with_unknown_fields() {
+        let mut stored = as_json(&customised());
+        stored["proxy"] = json!({"url": "http://localhost"});
+        stored["watch_folders"][0]["recursive"] = json!(true);
+        let original = stored.to_string();
+        let (dir, path) = settings_file(original.as_bytes());
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert_eq!(recovery, None);
+        assert_eq!(as_json(&settings), as_json(&customised()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    #[test]
+    fn load_accepts_older_file_missing_newer_fields() {
+        let original = r#"{"theme":"dark","language":"de","network_policy":"offline"}"#;
+        let (dir, path) = settings_file(original.as_bytes());
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert_eq!(recovery, None);
+        assert_eq!(settings.theme, Theme::Dark);
+        assert_eq!(settings.language, "de");
+        assert_eq!(settings.network_policy, NetworkPolicy::Offline);
+        assert!(settings.logs_enabled && settings.show_onboarding);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    #[test]
+    fn load_accepts_a_utf8_byte_order_mark() {
+        let (_dir, path) = settings_file("\u{feff}{\"language\":\"nl\"}".as_bytes());
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        assert_eq!(recovery, None);
+        assert_eq!(settings.language, "nl");
+    }
+
+    #[test]
+    fn settings_format_on_disk_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        // What earlier releases write, and read with `serde_json::from_str`.
+        let released = serde_json::to_string_pretty(&customised()).unwrap();
+
+        customised().save_to(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), released);
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+        assert_eq!(recovery, None);
+        assert_eq!(as_json(&settings), as_json(&customised()));
+    }
+
+    #[test]
+    fn save_replaces_file_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        AppSettings::default().save_to(&path).unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        // A handle on the old file sees what happens to that file itself.
+        let mut old_file = File::open(&path).unwrap();
+
+        customised().save_to(&path).unwrap();
+
+        let mut seen = String::new();
+        old_file.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, before, "the old file is replaced, not rewritten");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            serde_json::to_string_pretty(&customised()).unwrap()
+        );
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    #[test]
+    fn failed_write_keeps_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        customised().save_to(&path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let error = write_atomically(&path, |file| {
+            file.write_all(b"{\"theme\":")?;
+            Err(io::Error::other("disk full"))
+        })
+        .unwrap_err();
+
+        assert_eq!(error.to_string(), "disk full");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    /// Windows refuses to replace a file while a handle that does not share
+    /// deletion is open on it, as antivirus and backup tools may hold.
+    #[cfg(windows)]
+    fn hold(path: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ_AND_WRITE: u32 = 0x1 | 0x2;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_AND_WRITE)
+            .open(path)
+            .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn save_waits_for_a_briefly_held_file() {
+        let (dir, path) = settings_file(b"{}");
+        let held = hold(&path);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(held);
+        });
+
+        customised().save_to(&path).unwrap();
+
+        release.join().unwrap();
+        assert_eq!(AppSettings::load_from(&path).0.language, "nl");
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn save_to_a_held_file_fails_and_keeps_the_old_content() {
+        let (dir, path) = settings_file(b"{}");
+        let held = hold(&path);
+
+        assert!(customised().save_to(&path).is_err());
+
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn corrupt_file_that_cannot_be_moved_is_not_overwritten() {
+        let (dir, path) = settings_file(b"{\"theme\":");
+        let held = hold(&path);
+
+        let (settings, recovery) = AppSettings::load_from(&path);
+
+        drop(held);
+        assert_eq!(as_json(&settings), as_json(&AppSettings::default()));
+        assert!(
+            matches!(&recovery, Some(Recovery::Corrupt { backup: None, .. })),
+            "{recovery:?}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"{\"theme\":");
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    #[test]
+    fn recovery_message_says_what_happened_and_where_the_old_file_is() {
+        let backup = PathBuf::from("config/settings.json.invalid-1");
+        let shown = backup.display().to_string();
+
+        let message = recovery_message(&Recovery::Reset {
+            fields: vec!["network_policy".into(), "theme".into()],
+            backup: Some(backup.clone()),
+        });
+        for part in ["Network access", "Theme", "Offline", &shown] {
+            assert!(message.contains(part), "{part} missing from: {message}");
+        }
+
+        let message = recovery_message(&Recovery::Reset {
+            fields: vec!["theme".into()],
+            backup: Some(backup.clone()),
+        });
+        assert!(!message.contains("Offline"), "{message}");
+
+        let message = recovery_message(&Recovery::Corrupt {
+            path: PathBuf::from("config/settings.json"),
+            backup: Some(backup),
+        });
+        for part in ["default settings", "Offline", &shown] {
+            assert!(message.contains(part), "{part} missing from: {message}");
+        }
+
+        let message = recovery_message(&Recovery::Unreadable {
+            path: PathBuf::from("config/settings.json"),
+            reason: "access denied".into(),
+        });
+        for part in ["default settings", "config/settings.json", "access denied"] {
+            assert!(message.contains(part), "{part} missing from: {message}");
+        }
     }
 }
