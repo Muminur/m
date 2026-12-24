@@ -31,6 +31,9 @@ pub struct NewRecording {
     pub duration_ms: i64,
     pub sample_rate: i64,
     pub channels: i64,
+    /// When the recording was made, if it is stored later than that. It dates
+    /// both rows; without it they are dated now.
+    pub created_at: Option<i64>,
 }
 
 /// Store a recording and the empty transcript it will be transcribed into, in
@@ -69,6 +72,16 @@ pub fn insert_with_transcript(
         },
     )?;
     link_transcript(&tx, &new.id, &transcript_id)?;
+    if let Some(at) = new.created_at {
+        tx.execute(
+            "UPDATE recordings SET created_at = ?2 WHERE id = ?1",
+            params![new.id, at],
+        )?;
+        tx.execute(
+            "UPDATE transcripts SET created_at = ?2 WHERE id = ?1",
+            params![transcript_id, at],
+        )?;
+    }
 
     tx.commit().map_err(|error| AppError::StorageError {
         code: StorageErrorCode::DatabaseError,
@@ -347,6 +360,7 @@ mod tests {
             duration_ms: 1000,
             sample_rate: 16000,
             channels: 1,
+            created_at: None,
         };
         let transcript_id = insert_with_transcript(&mut conn, &new).unwrap();
         let row = get_by_id(&conn, "rec-1").unwrap().unwrap();

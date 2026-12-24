@@ -446,7 +446,18 @@ fn new_recording(
         duration_ms: duration_ms as i64,
         sample_rate: i64::from(sample_rate),
         channels: i64::from(channels),
+        created_at: None,
     }
+}
+
+/// When an interrupted recording was started: what its marker says, else when
+/// its audio file was created, else now.
+fn recording_start(marker: Option<&Marker>, audio: &Path) -> chrono::DateTime<chrono::Local> {
+    marker
+        .and_then(|marker| chrono::DateTime::from_timestamp(marker.started_at, 0))
+        .map(|time| time.with_timezone(&chrono::Local))
+        .or_else(|| Some(std::fs::metadata(audio).ok()?.created().ok()?.into()))
+        .unwrap_or_else(chrono::Local::now)
 }
 
 /// Finish one recording that was cut short. Returns whether it was added to
@@ -478,12 +489,8 @@ fn recover_recording<H: RecordingHost>(host: &H, dir: &Path, id: &str) -> Result
         return Ok(false);
     };
 
-    let started_at = marker
-        .as_ref()
-        .and_then(|marker| chrono::DateTime::from_timestamp(marker.started_at, 0))
-        .map(|time| time.with_timezone(&chrono::Local))
-        .unwrap_or_else(chrono::Local::now);
-    host.save(&new_recording(
+    let started_at = recording_start(marker.as_ref(), &files.audio);
+    let mut recording = new_recording(
         id,
         &source,
         marker
@@ -492,7 +499,12 @@ fn recover_recording<H: RecordingHost>(host: &H, dir: &Path, id: &str) -> Result
         &files,
         (info.duration_ms(), info.sample_rate, info.channels),
         started_at,
-    ))?;
+    );
+    // Listed by when it was made, and marked so that the user knows that it
+    // was not stopped normally.
+    recording.title.push_str(" (recovered)");
+    recording.created_at = Some(started_at.timestamp());
+    host.save(&recording)?;
     remove_file(&marker_file);
     Ok(true)
 }
@@ -1895,6 +1907,111 @@ mod tests {
         for row in &rows {
             assert!(hound::WavReader::open(&row.audio_path).unwrap().duration() > 0);
         }
+    }
+
+    /// The library row of the only recording, and the recording itself.
+    fn library_row(
+        host: &TestHost,
+    ) -> (
+        database::transcripts::TranscriptRow,
+        database::recordings::RecordingRow,
+    ) {
+        let recording = host.rows().remove(0);
+        let id = recording.transcript_id.as_deref().unwrap();
+        let transcript = database::transcripts::get_by_id(&host.conn.lock().unwrap(), id)
+            .unwrap()
+            .unwrap();
+        (transcript, recording)
+    }
+
+    fn recovered_title(seconds: i64) -> String {
+        chrono::DateTime::from_timestamp(seconds, 0)
+            .unwrap()
+            .with_timezone(&chrono::Local)
+            .format("Recording %Y-%m-%d %H:%M (recovered)")
+            .to_string()
+    }
+
+    /// Give a file a creation time, which Windows and macOS allow.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn set_created(path: &Path, seconds: u64) {
+        #[cfg(target_os = "macos")]
+        use std::os::macos::fs::FileTimesExt;
+        #[cfg(windows)]
+        use std::os::windows::fs::FileTimesExt;
+
+        let time = std::time::UNIX_EPOCH + Duration::from_secs(seconds);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_created(time))
+            .unwrap();
+    }
+
+    #[test]
+    fn recovered_recording_is_dated_and_titled_by_the_time_in_its_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = TestHost::new(dir.path());
+        let id = Uuid::new_v4().to_string();
+        write_marker(dir.path(), &id, &marker("mic")).unwrap();
+        write_unfinished_wav(&dir.path().join(format!("{id}.wav")), 10, 1);
+
+        assert_eq!(recover(&host), 1);
+
+        let (transcript, recording) = library_row(&host);
+        assert_eq!(transcript.created_at, 1_700_000_000);
+        assert_eq!(recording.created_at, 1_700_000_000);
+        assert_eq!(transcript.title, recovered_title(1_700_000_000));
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn recovered_recording_without_a_marker_time_is_dated_by_its_audio_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = TestHost::new(dir.path());
+        let id = Uuid::new_v4().to_string();
+        std::fs::write(marker_path(dir.path(), &id), b"{").unwrap();
+        let audio = dir.path().join(format!("{id}.wav"));
+        write_unfinished_wav(&audio, 10, 1);
+        set_created(&audio, 1_600_000_000);
+
+        assert_eq!(recover(&host), 1);
+
+        let (transcript, recording) = library_row(&host);
+        assert_eq!(transcript.title, recovered_title(1_600_000_000));
+        assert_eq!(transcript.created_at, 1_600_000_000);
+        assert_eq!(recording.created_at, 1_600_000_000);
+    }
+
+    #[test]
+    fn recording_with_no_time_on_record_is_dated_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = chrono::Local::now();
+
+        let started = recording_start(None, &dir.path().join("gone.wav"));
+
+        assert!((before..=chrono::Local::now()).contains(&started));
+    }
+
+    #[test]
+    fn stopped_recording_is_dated_now_and_not_marked_as_recovered() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = TestHost::new(dir.path());
+        let manager = RecordingManager::new();
+        let before = chrono::Utc::now().timestamp();
+        start(&manager, &host, &Control::default());
+        manager.finish(&host, None).unwrap();
+
+        let (transcript, recording) = library_row(&host);
+        let after = chrono::Utc::now().timestamp();
+        assert!(
+            !transcript.title.contains("recovered"),
+            "{}",
+            transcript.title
+        );
+        assert!((before..=after).contains(&transcript.created_at));
+        assert!((before..=after).contains(&recording.created_at));
     }
 
     #[test]
