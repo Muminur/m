@@ -4,6 +4,9 @@
 //! `StreamingTranscriber`, and emits `caption:segment` events to the frontend
 //! as each segment is recognised. `stop_captions` tears the pipeline down.
 //!
+//! There is no inference provider yet, so `start_captions` currently refuses
+//! before any of that happens (see `inference_provider`).
+//!
 //! # Threading model
 //!
 //! `cpal::Stream` is `!Send` on Windows (WASAPI uses a `PhantomData<*mut ()>`
@@ -21,20 +24,38 @@ use cpal::SampleFormat;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::{AppError, AudioErrorCode, TranscriptionErrorCode};
-use crate::transcription::engine::SegmentResult;
 use crate::transcription::streaming::{InferenceProvider, StreamingConfig, StreamingTranscriber};
 
-// ─── No-op inference provider ────────────────────────────────────────────────
-//
-// Used when no model path is supplied (UI preview / testing). Returns an empty
-// segment list so the transcriber pipeline exercises correctly without a real
-// Whisper model loaded.
+// ─── Inference provider ──────────────────────────────────────────────────────
 
-struct NoopInference;
+/// What turns caption audio into text. Nothing does yet: live inference has not
+/// been built.
+fn inference_provider() -> Option<Box<dyn InferenceProvider>> {
+    None
+}
 
-impl InferenceProvider for NoopInference {
-    fn infer(&self, _pcm_window: &[f32]) -> Result<Vec<SegmentResult>, AppError> {
-        Ok(vec![])
+/// Captions can only ever show text with a provider. Without one they must not
+/// start: the microphone would be open for nothing.
+fn require_provider(
+    provider: Option<Box<dyn InferenceProvider>>,
+) -> Result<Box<dyn InferenceProvider>, AppError> {
+    provider.ok_or_else(|| AppError::TranscriptionError {
+        code: TranscriptionErrorCode::BackendUnavailable,
+        message: "Live captions are not available in this version.".into(),
+    })
+}
+
+// ─── Capture stream ──────────────────────────────────────────────────────────
+
+/// Pauses a capture stream before it is dropped. Dropping alone can leave the
+/// microphone open on macOS (see `release_stream` in audio/mic.rs).
+struct PauseOnDrop<S: StreamTrait>(S);
+
+impl<S: StreamTrait> Drop for PauseOnDrop<S> {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.pause() {
+            tracing::debug!(%error, "caption stream could not be paused before release");
+        }
     }
 }
 
@@ -73,14 +94,17 @@ struct CaptionsSession {
 /// sample rate, and fed into `StreamingTranscriber`. Each caption segment
 /// produced is emitted as a `caption:segment` event on the Tauri event bus.
 ///
-/// If captions are already running the command returns an error rather than
-/// starting a second session.
+/// Refused while there is no inference provider. If captions are already
+/// running the command returns an error rather than starting a second session.
 #[tauri::command]
 pub async fn start_captions(
     app: AppHandle,
     state: State<'_, CaptionsState>,
     device_id: Option<String>,
 ) -> Result<(), AppError> {
+    // First of all: no audio device is touched for captions that cannot appear.
+    let inference = require_provider(inference_provider())?;
+
     // Guard: only one session at a time.
     {
         let guard = state
@@ -147,7 +171,7 @@ pub async fn start_captions(
     // is constructed *inside* this thread so it never crosses a thread
     // boundary.
     let thread = std::thread::spawn(move || {
-        run_caption_thread(app_thread, stop_flag_thread, device_name);
+        run_caption_thread(app_thread, stop_flag_thread, device_name, inference);
     });
 
     // Store the session.
@@ -198,7 +222,12 @@ pub async fn stop_captions(state: State<'_, CaptionsState>) -> Result<(), AppErr
 
 /// Runs entirely on one OS thread: opens the cpal stream, drains audio chunks
 /// through `StreamingTranscriber`, and emits events.
-fn run_caption_thread(app: AppHandle, stop_flag: Arc<AtomicBool>, device_name: Option<String>) {
+fn run_caption_thread(
+    app: AppHandle,
+    stop_flag: Arc<AtomicBool>,
+    device_name: Option<String>,
+    inference: Box<dyn InferenceProvider>,
+) {
     use cpal::traits::HostTrait;
 
     let host = cpal::default_host();
@@ -315,15 +344,16 @@ fn run_caption_thread(app: AppHandle, stop_flag: Arc<AtomicBool>, device_name: O
         }
     };
 
+    // Paused and dropped on every way out of this function.
     let stream = match stream {
-        Ok(s) => s,
+        Ok(s) => PauseOnDrop(s),
         Err(e) => {
             tracing::error!("Failed to build caption input stream: {}", e);
             return;
         }
     };
 
-    if let Err(e) = stream.play() {
+    if let Err(e) = stream.0.play() {
         tracing::error!("Failed to start caption audio stream: {}", e);
         return;
     }
@@ -335,7 +365,6 @@ fn run_caption_thread(app: AppHandle, stop_flag: Arc<AtomicBool>, device_name: O
             return;
         }
     };
-    let inference = NoopInference;
 
     // Drain loop — runs on this thread alongside the cpal callbacks.
     loop {
@@ -362,7 +391,7 @@ fn run_caption_thread(app: AppHandle, stop_flag: Arc<AtomicBool>, device_name: O
             }
         }
 
-        match transcriber.push_audio(&flat, &inference) {
+        match transcriber.push_audio(&flat, inference.as_ref()) {
             Ok(segments) => {
                 for segment in segments {
                     let _ = app.emit("caption:segment", &segment);
@@ -375,7 +404,7 @@ fn run_caption_thread(app: AppHandle, stop_flag: Arc<AtomicBool>, device_name: O
         }
     }
 
-    // `stream` is dropped here, stopping audio capture.
+    // `stream` is paused and dropped here, stopping audio capture.
     tracing::debug!("Caption drain thread exiting");
 }
 
@@ -396,6 +425,18 @@ fn to_mono_f32(data: &[f32], channels: usize) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transcription::engine::SegmentResult;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// A provider that recognises nothing, standing in for a real one.
+    struct NoopInference;
+
+    impl InferenceProvider for NoopInference {
+        fn infer(&self, _pcm_window: &[f32]) -> Result<Vec<SegmentResult>, AppError> {
+            Ok(vec![])
+        }
+    }
 
     #[test]
     fn test_to_mono_f32_passthrough_mono() {
@@ -425,5 +466,50 @@ mod tests {
         let provider = NoopInference;
         let result = provider.infer(&[0.1; 100]).unwrap();
         assert!(result.is_empty());
+    }
+
+    #[test]
+    fn captions_are_refused_while_there_is_no_inference_provider() {
+        let error = require_provider(inference_provider())
+            .err()
+            .expect("captions would start and open the microphone");
+
+        let sent = serde_json::to_value(&error).unwrap();
+        assert_eq!(sent["detail"]["code"], "BackendUnavailable");
+        assert!(error.to_string().contains("not available"), "{error}");
+    }
+
+    #[test]
+    fn captions_may_start_once_there_is_a_provider() {
+        assert!(require_provider(Some(Box::new(NoopInference))).is_ok());
+    }
+
+    /// Records what happens to it.
+    struct FakeStream(Rc<RefCell<Vec<&'static str>>>);
+
+    impl StreamTrait for FakeStream {
+        fn play(&self) -> Result<(), cpal::PlayStreamError> {
+            Ok(())
+        }
+
+        fn pause(&self) -> Result<(), cpal::PauseStreamError> {
+            self.0.borrow_mut().push("pause");
+            Ok(())
+        }
+    }
+
+    impl Drop for FakeStream {
+        fn drop(&mut self) {
+            self.0.borrow_mut().push("drop");
+        }
+    }
+
+    #[test]
+    fn capture_stream_is_paused_before_it_is_dropped() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+
+        drop(PauseOnDrop(FakeStream(Rc::clone(&events))));
+
+        assert_eq!(*events.borrow(), ["pause", "drop"]);
     }
 }
