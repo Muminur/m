@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { memo, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, EyeOff } from "lucide-react";
 import type { Segment } from "@/lib/types";
@@ -23,9 +23,14 @@ export function TranscriptView({
   const { t } = useTranslation();
   const [compactMode, setCompactMode] = useState(false);
   const [editingSegmentId, setEditingSegmentId] = useState<string | null>(null);
-  const [draftText, setDraftText] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
+  const isSavingRef = useRef(false);
+
+  // The parent may pass new callbacks on every playback tick. The rows get ones
+  // that never change, so that a row renders only when its own state does.
+  const callbacks = useRef({ onSeek, onSaveSegment });
+  useLayoutEffect(() => {
+    callbacks.current = { onSeek, onSaveSegment };
+  });
 
   const toggleCompact = useCallback(() => setCompactMode((prev) => !prev), []);
 
@@ -42,50 +47,29 @@ export function TranscriptView({
   useEffect(() => {
     if (editingSegmentId && !segments.some((segment) => segment.id === editingSegmentId)) {
       setEditingSegmentId(null);
-      setDraftText("");
-      setEditError(null);
     }
   }, [editingSegmentId, segments]);
 
-  const beginEditing = useCallback((segment: Segment) => {
-    setEditingSegmentId(segment.id);
-    setDraftText(segment.text);
-    setEditError(null);
+  const seek = useCallback((timeMs: number) => callbacks.current.onSeek(timeMs), []);
+
+  // Another row cannot take the editor while a save is unanswered: its result,
+  // success or error, belongs to the row that asked for it.
+  const beginEditing = useCallback((segmentId: string) => {
+    if (!isSavingRef.current) setEditingSegmentId(segmentId);
   }, []);
 
-  const cancelEditing = useCallback(() => {
-    if (isSaving) return;
-    setEditingSegmentId(null);
-    setDraftText("");
-    setEditError(null);
-  }, [isSaving]);
+  const endEditing = useCallback((segmentId: string) => {
+    setEditingSegmentId((current) => (current === segmentId ? null : current));
+  }, []);
 
-  const saveEditing = useCallback(async () => {
-    if (!editingSegmentId || isSaving) return;
-    const text = draftText.trim();
-    if (!text) {
-      setEditError("Segment text cannot be empty");
-      return;
-    }
-
-    const existing = segments.find((segment) => segment.id === editingSegmentId);
-    if (existing?.text === text) {
-      cancelEditing();
-      return;
-    }
-
-    setIsSaving(true);
-    setEditError(null);
+  const saveSegment = useCallback(async (segmentId: string, text: string) => {
+    isSavingRef.current = true;
     try {
-      await onSaveSegment(editingSegmentId, text);
-      setEditingSegmentId(null);
-      setDraftText("");
-    } catch (error) {
-      setEditError(formatError(error));
+      await callbacks.current.onSaveSegment(segmentId, text);
     } finally {
-      setIsSaving(false);
+      isSavingRef.current = false;
     }
-  }, [cancelEditing, draftText, editingSegmentId, isSaving, onSaveSegment, segments]);
+  }, []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={handleKeyDown} tabIndex={0}>
@@ -108,16 +92,12 @@ export function TranscriptView({
             segment={seg}
             isActive={currentTimeMs >= seg.startMs && currentTimeMs < seg.endMs}
             compact={compactMode}
-            onSeek={onSeek}
             activeFindMatch={activeFindMatch?.segmentId === seg.id ? activeFindMatch : null}
             isEditing={editingSegmentId === seg.id}
-            draftText={editingSegmentId === seg.id ? draftText : ""}
-            isSaving={isSaving && editingSegmentId === seg.id}
-            editError={editingSegmentId === seg.id ? editError : null}
-            onBeginEdit={() => beginEditing(seg)}
-            onDraftChange={setDraftText}
-            onSaveEdit={saveEditing}
-            onCancelEdit={cancelEditing}
+            onSeek={seek}
+            onBeginEdit={beginEditing}
+            onSaveEdit={saveSegment}
+            onEndEdit={endEditing}
           />
         ))}
       </div>
@@ -125,35 +105,29 @@ export function TranscriptView({
   );
 }
 
-function SegmentLine({
-  segment,
-  isActive,
-  compact,
-  onSeek,
-  activeFindMatch,
-  isEditing,
-  draftText,
-  isSaving,
-  editError,
-  onBeginEdit,
-  onDraftChange,
-  onSaveEdit,
-  onCancelEdit,
-}: {
+interface SegmentLineProps {
   segment: Segment;
   isActive: boolean;
   compact: boolean;
-  onSeek: (timeMs: number) => void;
   activeFindMatch: FindMatch | null;
   isEditing: boolean;
-  draftText: string;
-  isSaving: boolean;
-  editError: string | null;
-  onBeginEdit: () => void;
-  onDraftChange: (text: string) => void;
-  onSaveEdit: () => Promise<void>;
-  onCancelEdit: () => void;
-}) {
+  onSeek: (timeMs: number) => void;
+  onBeginEdit: (segmentId: string) => void;
+  onSaveEdit: (segmentId: string, text: string) => Promise<void>;
+  onEndEdit: (segmentId: string) => void;
+}
+
+const SegmentLine = memo(function SegmentLine({
+  segment,
+  isActive,
+  compact,
+  activeFindMatch,
+  isEditing,
+  onSeek,
+  onBeginEdit,
+  onSaveEdit,
+  onEndEdit,
+}: SegmentLineProps) {
   const lineRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -176,7 +150,7 @@ function SegmentLine({
       onClick={() => onSeek(segment.startMs)}
       onDoubleClick={(event) => {
         event.preventDefault();
-        onBeginEdit();
+        onBeginEdit(segment.id);
       }}
     >
       {!compact && (
@@ -185,53 +159,7 @@ function SegmentLine({
         </span>
       )}
       {isEditing ? (
-        <div
-          className="flex-1 flex flex-col gap-1"
-          onClick={(event) => event.stopPropagation()}
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
-          <div className="flex items-center gap-1.5">
-            <input
-              autoFocus
-              type="text"
-              aria-label="Edit segment text"
-              value={draftText}
-              disabled={isSaving}
-              onChange={(event) => onDraftChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void onSaveEdit();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  onCancelEdit();
-                }
-              }}
-              className="flex-1 rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-            />
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={() => void onSaveEdit()}
-              className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-50"
-            >
-              {isSaving ? "Saving…" : "Save"}
-            </button>
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={onCancelEdit}
-              className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent disabled:opacity-50"
-            >
-              Cancel
-            </button>
-          </div>
-          {editError && (
-            <p role="alert" className="text-xs text-destructive">
-              {editError}
-            </p>
-          )}
-        </div>
+        <InlineSegmentEditor segment={segment} onSave={onSaveEdit} onDone={onEndEdit} />
       ) : (
         <p
           className={`flex-1 text-sm leading-relaxed ${isActive ? "text-foreground font-medium" : ""}`}
@@ -253,6 +181,99 @@ function SegmentLine({
           ) : (
             segment.text
           )}
+        </p>
+      )}
+    </div>
+  );
+});
+
+/** The text field of the row being edited. Its draft lives here, so typing renders nothing else. */
+function InlineSegmentEditor({
+  segment,
+  onSave,
+  onDone,
+}: {
+  segment: Segment;
+  onSave: (segmentId: string, text: string) => Promise<void>;
+  onDone: (segmentId: string) => void;
+}) {
+  const [draftText, setDraftText] = useState(segment.text);
+  const [isSaving, setIsSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const cancel = () => {
+    if (!isSaving) onDone(segment.id);
+  };
+
+  const save = async () => {
+    if (isSaving) return;
+    const text = draftText.trim();
+    if (!text) {
+      setEditError("Segment text cannot be empty");
+      return;
+    }
+    if (segment.text === text) {
+      onDone(segment.id);
+      return;
+    }
+
+    setIsSaving(true);
+    setEditError(null);
+    try {
+      await onSave(segment.id, text);
+      onDone(segment.id);
+    } catch (error) {
+      setEditError(formatError(error));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="flex-1 flex flex-col gap-1"
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <div className="flex items-center gap-1.5">
+        <input
+          autoFocus
+          type="text"
+          aria-label="Edit segment text"
+          value={draftText}
+          disabled={isSaving}
+          onChange={(event) => setDraftText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              void save();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              cancel();
+            }
+          }}
+          className="flex-1 rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+        />
+        <button
+          type="button"
+          disabled={isSaving}
+          onClick={() => void save()}
+          className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-50"
+        >
+          {isSaving ? "Saving…" : "Save"}
+        </button>
+        <button
+          type="button"
+          disabled={isSaving}
+          onClick={cancel}
+          className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+      {editError && (
+        <p role="alert" className="text-xs text-destructive">
+          {editError}
         </p>
       )}
     </div>

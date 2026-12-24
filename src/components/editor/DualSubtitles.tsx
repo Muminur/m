@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { memo, useState, useMemo, useCallback, useEffect } from "react";
 import { Loader2, Copy, AlertCircle, Languages } from "lucide-react";
 import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
@@ -20,6 +20,37 @@ function formatTimestamp(ms: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(minutes)}:${pad(seconds)}`;
 }
+
+/** Memoised: while audio plays, only the rows left and entered render again. */
+const SubtitleRow = memo(function SubtitleRow({
+  segment,
+  translation,
+  isActive,
+}: {
+  segment: Segment;
+  /** Null while there is no translation column. */
+  translation: string | null;
+  isActive: boolean;
+}) {
+  return (
+    <tr
+      className={`border-b border-border last:border-b-0 transition-colors ${
+        isActive ? "bg-primary/10 dark:bg-primary/20" : "hover:bg-muted/30"
+      }`}
+    >
+      <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground align-top">
+        <div>{formatTimestamp(segment.startMs)}</div>
+        {segment.speakerId && (
+          <div className="mt-0.5 text-[10px] font-medium text-primary/70">{segment.speakerId}</div>
+        )}
+      </td>
+      <td className="px-3 py-2 align-top">{segment.text}</td>
+      {translation !== null && (
+        <td className="px-3 py-2 align-top text-muted-foreground">{translation}</td>
+      )}
+    </tr>
+  );
+});
 
 export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSubtitlesProps) {
   const configuredTarget = useSettingsStore((state) => state.settings?.autoTranslateTargetLang);
@@ -158,32 +189,14 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
               </tr>
             </thead>
             <tbody>
-              {segments.map((segment, index) => {
-                const isActive = index === activeIndex;
-                return (
-                  <tr
-                    key={segment.id}
-                    className={`border-b border-border last:border-b-0 transition-colors ${
-                      isActive ? "bg-primary/10 dark:bg-primary/20" : "hover:bg-muted/30"
-                    }`}
-                  >
-                    <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground align-top">
-                      <div>{formatTimestamp(segment.startMs)}</div>
-                      {segment.speakerId && (
-                        <div className="mt-0.5 text-[10px] font-medium text-primary/70">
-                          {segment.speakerId}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 align-top">{segment.text}</td>
-                    {hasTranslations && (
-                      <td className="px-3 py-2 align-top text-muted-foreground">
-                        {translations[segment.id] ?? ""}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
+              {segments.map((segment, index) => (
+                <SubtitleRow
+                  key={segment.id}
+                  segment={segment}
+                  translation={hasTranslations ? (translations[segment.id] ?? "") : null}
+                  isActive={index === activeIndex}
+                />
+              ))}
             </tbody>
           </table>
         </div>
