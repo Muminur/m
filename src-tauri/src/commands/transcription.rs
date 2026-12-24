@@ -19,6 +19,39 @@ pub fn is_metal_available() -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
 }
 
+/// What this build can do, so that the pages do not offer what is not in it.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformSupport {
+    /// `macos`, `windows` or `linux`.
+    pub os: &'static str,
+    /// The whisper engine is built in.
+    pub transcription: bool,
+    /// The offline (NLLB) translation engine is built in.
+    pub translation: bool,
+    /// API keys can be stored.
+    pub secure_storage: bool,
+}
+
+#[command]
+pub fn get_platform_support() -> PlatformSupport {
+    PlatformSupport {
+        os: if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "linux"
+        },
+        // Each condition is the one that gates the feature itself:
+        // whisper-rs in `transcription::engine`, ct2rs in `translation` and
+        // the Keychain in `keychain`.
+        transcription: cfg!(target_os = "macos"),
+        translation: cfg!(target_os = "macos"),
+        secure_storage: cfg!(target_os = "macos"),
+    }
+}
+
 // ─── Response types ───────────────────────────────────────────────────────────
 
 #[derive(serde::Serialize)]
@@ -361,12 +394,88 @@ pub async fn update_segment(
 mod tests {
     use super::*;
     use crate::database::migrations;
+    use crate::transcription::engine::WhisperEngine;
+    use crate::translation::manager::TranslationEngineManager;
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn metal_capability_matches_build_target() {
         assert_eq!(
             is_metal_available(),
             cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        );
+    }
+
+    #[test]
+    fn platform_support_has_the_keys_the_frontend_reads() {
+        let json = serde_json::to_value(get_platform_support()).unwrap();
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["os", "secureStorage", "transcription", "translation"]
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_build_has_none_of_the_macos_features() {
+        assert_eq!(
+            serde_json::to_value(get_platform_support()).unwrap(),
+            serde_json::json!({
+                "os": "windows",
+                "transcription": false,
+                "translation": false,
+                "secureStorage": false,
+            })
+        );
+    }
+
+    #[test]
+    fn platform_flags_use_the_conditions_that_gate_the_features() {
+        let support = get_platform_support();
+        // whisper-rs in transcription/engine.rs, ct2rs in translation/mod.rs
+        // and the keychain in keychain.rs.
+        assert_eq!(support.transcription, cfg!(target_os = "macos"));
+        assert_eq!(support.translation, cfg!(target_os = "macos"));
+        assert_eq!(support.secure_storage, cfg!(target_os = "macos"));
+        assert_eq!(support.os, std::env::consts::OS);
+    }
+
+    /// Ask the features themselves, so that a change to what gates one of them
+    /// cannot leave this answer behind.
+    #[test]
+    fn platform_flags_agree_with_what_the_features_do() {
+        let support = get_platform_support();
+
+        // The engine gets as far as looking at the audio only where whisper is
+        // built in.
+        let model = tempfile::NamedTempFile::new().unwrap();
+        let attempt = WhisperEngine::new(model.path(), AccelerationBackend::Cpu)
+            .unwrap()
+            .transcribe(
+                &TranscriptionParams::default(),
+                &[],
+                |_| {},
+                Arc::new(AtomicBool::new(false)),
+            );
+        assert_eq!(
+            support.transcription,
+            matches!(attempt, Err(AppError::AudioError { .. })),
+            "{attempt:?}"
+        );
+        assert_eq!(
+            support.translation,
+            TranslationEngineManager::new().ensure_supported().is_ok()
+        );
+        assert_eq!(
+            support.secure_storage,
+            crate::keychain::get("whisperdesk-test", "absent").is_ok()
         );
     }
 

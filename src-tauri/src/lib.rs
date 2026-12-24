@@ -276,6 +276,7 @@ pub fn run() {
             // Models
             commands::transcription::list_models,
             commands::transcription::is_metal_available,
+            commands::transcription::get_platform_support,
             commands::transcription::download_model,
             commands::transcription::cancel_model_download,
             commands::transcription::delete_model,
