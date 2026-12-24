@@ -1,9 +1,10 @@
 use crate::audio::decode;
-use crate::database::{segments, transcripts, Database};
+use crate::database::{transcripts, Database};
 use crate::error::AppError;
 use crate::models::manager::ModelManager;
 use crate::settings::AccelerationBackend;
-use crate::transcription::engine::{TranscriptionParams, WhisperEngine};
+use crate::transcription::engine::{explicit_language, TranscriptionParams, WhisperEngine};
+use crate::transcription::pipeline::save_as_new_transcript;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -81,50 +82,31 @@ pub async fn process_item(
             abort_flag,
         )?;
 
-        let segments_result = output.segments;
-
-        // Step 5: Create transcript record
+        // Step 5: Store transcript and segments together
         let title = std::path::Path::new(&file_path)
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("Untitled")
             .to_string();
 
-        let transcript_id = {
-            let conn = db.get()?;
-            transcripts::insert(
-                &conn,
-                &transcripts::NewTranscript {
-                    title,
-                    duration_ms: Some(duration_ms as i64),
-                    language: params.language.clone(),
-                    model_id: Some(model_id),
-                    // Batch items are still ordinary imported files. Keep the
-                    // storage value within transcripts.source_type's contract.
-                    source_type: Some("file".to_string()),
-                    source_url: None,
-                    audio_path: Some(file_path),
-                },
-            )?
-        };
-
-        // Step 6: Insert segments
-        {
-            let conn = db.get()?;
-            segments::insert_batch(&conn, &transcript_id, &segments_result)?;
-
-            let word_count: i64 = segments_result
-                .iter()
-                .map(|s| s.text.split_whitespace().count() as i64)
-                .sum();
-
-            conn.execute(
-                "UPDATE transcripts SET word_count = ?1, updated_at = strftime('%s','now') WHERE id = ?2",
-                rusqlite::params![word_count, transcript_id],
-            )?;
-        }
-
-        Ok(transcript_id)
+        save_as_new_transcript(
+            &db,
+            &transcripts::NewTranscript {
+                title,
+                duration_ms: Some(duration_ms as i64),
+                language: explicit_language(params.language.as_deref()).map(str::to_string),
+                model_id: Some(model_id),
+                // Batch items are still ordinary imported files. Keep the
+                // storage value within transcripts.source_type's contract.
+                source_type: Some("file".to_string()),
+                source_url: None,
+                audio_path: Some(file_path),
+            },
+            &output.segments,
+            duration_ms,
+            // The language Whisper detected wins over the requested one.
+            output.language.as_deref(),
+        )
     })
     .await;
 
