@@ -1,8 +1,9 @@
 use crate::error::{AppError, NetworkErrorCode};
 use crate::settings::NetworkPolicy;
-use reqwest::{Client, RequestBuilder, Response};
+use reqwest::{Client, ClientBuilder, RequestBuilder, Response};
 use std::error::Error;
 use std::fmt;
+use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 use url::Host;
 
@@ -31,9 +32,23 @@ impl fmt::Display for RedirectBlocked {
 
 impl Error for RedirectBlocked {}
 
+/// The settings every client shares. Only place in the codebase allowed to call
+/// `Client::builder()`.
+#[allow(clippy::disallowed_methods)]
+fn client_builder() -> ClientBuilder {
+    Client::builder()
+        .user_agent("WhisperDesk/1.0")
+        .connect_timeout(std::time::Duration::from_secs(30))
+}
+
+fn build_client(builder: ClientBuilder) -> Result<Client, AppError> {
+    builder.build().map_err(|e| AppError::NetworkError {
+        code: NetworkErrorCode::ConnectionFailed,
+        message: format!("Failed to build HTTP client: {}", e),
+    })
+}
+
 impl NetworkGuard {
-    /// Only place in codebase allowed to call Client::builder()
-    #[allow(clippy::disallowed_methods)]
     pub fn new(policy: NetworkPolicy) -> Result<Self, AppError> {
         Self::with_shared_policy(Arc::new(RwLock::new(policy)), NetworkPolicy::AllowAll)
     }
@@ -44,17 +59,14 @@ impl NetworkGuard {
         Self::with_shared_policy(Arc::clone(&self.policy), NetworkPolicy::LocalOnly)
     }
 
-    #[allow(clippy::disallowed_methods)]
     fn with_shared_policy(
         policy: Arc<RwLock<NetworkPolicy>>,
         restriction: NetworkPolicy,
     ) -> Result<Self, AppError> {
         let redirect_policy = Arc::clone(&policy);
         let redirect_restriction = restriction.clone();
-        let client = Client::builder()
-            .user_agent("WhisperDesk/1.0")
-            .connect_timeout(std::time::Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+        let builder =
+            client_builder().redirect(reqwest::redirect::Policy::custom(move |attempt| {
                 let effective =
                     effective_policy(read_policy(&redirect_policy), redirect_restriction.clone());
                 if url_allowed_by_policy(attempt.url(), effective) {
@@ -63,25 +75,44 @@ impl NetworkGuard {
                     let url = attempt.url().to_string();
                     attempt.error(RedirectBlocked { url })
                 }
-            }))
-            .build()
-            .map_err(|e| AppError::NetworkError {
-                code: NetworkErrorCode::ConnectionFailed,
-                message: format!("Failed to build HTTP client: {}", e),
-            })?;
+            }));
         Ok(Self {
-            client,
+            client: build_client(builder)?,
             policy,
             restriction,
         })
     }
 
+    /// A guard for one destination. It shares this guard's policy, hands a
+    /// redirect response back to the caller instead of following it and, when
+    /// `pin` is given, connects that host name to those addresses without
+    /// looking it up again.
+    pub fn without_redirects(&self, pin: Option<(&str, &[SocketAddr])>) -> Result<Self, AppError> {
+        let mut builder = client_builder().redirect(reqwest::redirect::Policy::none());
+        if let Some((host, addresses)) = pin {
+            builder = builder.resolve_to_addrs(host, addresses);
+        }
+        Ok(Self {
+            client: build_client(builder)?,
+            policy: Arc::clone(&self.policy),
+            restriction: self.restriction.clone(),
+        })
+    }
+
+    /// Refuse `url` unless the policy in force allows it. [`request`](Self::request)
+    /// applies this to everything it sends; a caller that uses the network before
+    /// sending, for a name lookup, applies it first.
+    pub fn check_url(&self, url: &reqwest::Url) -> Result<(), AppError> {
+        let effective = effective_policy(self.policy(), self.restriction.clone());
+        if !url_allowed_by_policy(url, effective.clone()) {
+            return Err(policy_blocked_for_url(url, effective));
+        }
+        Ok(())
+    }
+
     pub async fn request(&self, req: RequestBuilder) -> Result<Response, AppError> {
         let built = req.build().map_err(network_request_error)?;
-        let effective = effective_policy(self.policy(), self.restriction.clone());
-        if !url_allowed_by_policy(built.url(), effective.clone()) {
-            return Err(policy_blocked_for_url(built.url(), effective));
-        }
+        self.check_url(built.url())?;
 
         self.client
             .execute(built)
@@ -418,6 +449,74 @@ mod tests {
         let result = guard.request(guard.client().get(url)).await;
         assert!(matches!(
             result,
+            Err(AppError::NetworkError {
+                code: NetworkErrorCode::PolicyBlocked,
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn without_redirects_hands_back_the_redirect_response() {
+        let target = spawn_http_server(200, "followed").await;
+        let url = spawn_redirect_server(&target).await;
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll)
+            .unwrap()
+            .without_redirects(None)
+            .unwrap();
+
+        let response = guard.request(guard.client().get(url)).await.unwrap();
+
+        assert_eq!(response.status().as_u16(), 302);
+    }
+
+    #[tokio::test]
+    async fn without_redirects_connects_a_pinned_name_to_the_given_address() {
+        let url = spawn_http_server(200, "OK").await;
+        let address: SocketAddr = url.trim_start_matches("http://").parse().unwrap();
+        // ".test" never resolves, so only the given address can answer.
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll)
+            .unwrap()
+            .without_redirects(Some(("pinned.test", &[address])))
+            .unwrap();
+
+        let request = guard
+            .client()
+            .get(format!("http://pinned.test:{}/", address.port()));
+        let response = guard.request(request).await.unwrap();
+
+        assert!(response.status().is_success());
+    }
+
+    #[tokio::test]
+    async fn without_redirects_keeps_the_policy_and_its_updates() {
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+        let single = guard.without_redirects(None).unwrap();
+        let local_child = guard
+            .restricted_to_local()
+            .unwrap()
+            .without_redirects(None)
+            .unwrap();
+
+        // The local-only restriction survives.
+        let blocked = local_child
+            .request(local_child.client().get("https://example.com"))
+            .await;
+        assert!(matches!(
+            blocked,
+            Err(AppError::NetworkError {
+                code: NetworkErrorCode::PolicyBlocked,
+                ..
+            })
+        ));
+
+        // A later change to the shared policy applies.
+        guard.set_policy(NetworkPolicy::Offline);
+        let blocked = single
+            .request(single.client().get("http://127.0.0.1"))
+            .await;
+        assert!(matches!(
+            blocked,
             Err(AppError::NetworkError {
                 code: NetworkErrorCode::PolicyBlocked,
                 ..

@@ -108,55 +108,6 @@ pub async fn write_to_obsidian(
     })?
 }
 
-/// Validate that a webhook URL is safe (no SSRF to internal/private addresses).
-fn validate_webhook_url(url: &str) -> Result<(), AppError> {
-    let parsed = url::Url::parse(url).map_err(|_| AppError::IntegrationError {
-        code: IntegrationErrorCode::ConfigurationMissing,
-        message: "Invalid webhook URL format".into(),
-    })?;
-
-    match parsed.scheme() {
-        "http" | "https" => {}
-        _ => {
-            return Err(AppError::IntegrationError {
-                code: IntegrationErrorCode::ConfigurationMissing,
-                message: "Webhook URL must use http or https".into(),
-            })
-        }
-    }
-
-    let host = parsed.host_str().unwrap_or("");
-    let blocked = [
-        "169.254.169.254",
-        "localhost",
-        "127.0.0.1",
-        "::1",
-        "0.0.0.0",
-    ];
-    // Check RFC 1918 172.16.0.0/12 range with proper octet parsing
-    let is_rfc1918_172 = if host.starts_with("172.") {
-        host.split('.')
-            .nth(1)
-            .and_then(|octet| octet.parse::<u8>().ok())
-            .map(|second| (16..=31).contains(&second))
-            .unwrap_or(false)
-    } else {
-        false
-    };
-
-    if blocked.contains(&host)
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
-        || is_rfc1918_172
-    {
-        return Err(AppError::IntegrationError {
-            code: IntegrationErrorCode::ConfigurationMissing,
-            message: "Webhook URL cannot target private/internal addresses".into(),
-        });
-    }
-    Ok(())
-}
-
 /// Fire a webhook with transcript data.
 ///
 /// Retrieves the webhook secret from the keychain if configured (service: "webhook").
@@ -168,7 +119,8 @@ pub async fn fire_webhook(
     db: State<'_, Arc<Database>>,
     guard: State<'_, Arc<NetworkGuard>>,
 ) -> Result<(), AppError> {
-    validate_webhook_url(&url)?;
+    // Refuse a bad URL before the keychain is asked for anything.
+    integrations::webhook::validate_webhook_url(&url)?;
 
     // Load transcript metadata for the webhook payload
     let (transcript, seg_count) = {

@@ -1,10 +1,16 @@
-use crate::error::{AppError, IntegrationErrorCode};
+use crate::error::{AppError, IntegrationErrorCode, NetworkErrorCode};
 use crate::network::guard::NetworkGuard;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
+use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::time::Duration;
 use url::{Host, Url};
 
 type HmacSha256 = Hmac<Sha256>;
+
+/// Longest wait for the name lookup. The connection has its own limit.
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Configuration for outgoing webhooks.
 pub struct WebhookConfig {
@@ -56,73 +62,143 @@ fn compute_signature(secret: &str, body: &[u8]) -> Result<String, AppError> {
     Ok(hex::encode(bytes))
 }
 
-/// Validate that a webhook URL is safe (no SSRF to internal networks).
-fn validate_webhook_url(raw: &str) -> Result<(), AppError> {
-    let parsed = Url::parse(raw).map_err(|e| AppError::IntegrationError {
-        code: IntegrationErrorCode::ConfigurationMissing,
-        message: format!("Invalid webhook URL: {}", e),
-    })?;
+/// Why a webhook must not be delivered to `ip`, or `None` for an address on the
+/// public internet.
+fn blocked_address_class(ip: IpAddr) -> Option<&'static str> {
+    match ip {
+        IpAddr::V4(ip) => blocked_ipv4_class(ip),
+        IpAddr::V6(ip) => blocked_ipv6_class(ip),
+    }
+}
+
+fn blocked_ipv4_class(ip: Ipv4Addr) -> Option<&'static str> {
+    if ip.is_loopback() {
+        Some("loopback")
+    } else if ip.is_private() {
+        Some("private")
+    } else if ip.is_link_local() {
+        Some("link-local")
+    } else if ip.octets()[0] == 0 {
+        // 0.0.0.0/8, "this network".
+        Some("unspecified")
+    } else {
+        None
+    }
+}
+
+fn blocked_ipv6_class(ip: Ipv6Addr) -> Option<&'static str> {
+    let segments = ip.segments();
+    if ip.is_loopback() {
+        Some("loopback")
+    } else if ip.is_unspecified() {
+        Some("unspecified")
+    } else if ip.is_unique_local() {
+        Some("unique-local")
+    } else if ip.is_unicast_link_local() {
+        Some("link-local")
+    } else if segments[0] & 0xffc0 == 0xfec0 || segments[..3] == [0x64, 0xff9b, 1] {
+        // The retired site-local range, and NAT64 for use inside one network.
+        Some("private")
+    } else {
+        carried_ipv4(ip).and_then(blocked_ipv4_class)
+    }
+}
+
+/// The IPv4 address that traffic for some IPv6 forms ends up at.
+fn carried_ipv4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    match ip.segments() {
+        // IPv4-mapped and IPv4-compatible, IPv4-translated, NAT64 and 6to4.
+        [0, 0, 0, 0, 0, 0 | 0xffff, high, low]
+        | [0, 0, 0, 0, 0xffff, 0, high, low]
+        | [0x64, 0xff9b, 0, 0, 0, 0, high, low]
+        | [0x2002, high, low, ..] => Some(Ipv4Addr::from((u32::from(high) << 16) | u32::from(low))),
+        _ => None,
+    }
+}
+
+/// `localhost` and every name under it mean this machine.
+fn is_localhost_name(domain: &str) -> bool {
+    let name = domain.trim_end_matches('.').to_ascii_lowercase();
+    name == "localhost" || name.ends_with(".localhost")
+}
+
+/// Check what the URL alone can tell: the scheme, and that the host is neither a
+/// name for this machine nor an internal address. The parser has already turned
+/// decimal, octal, hexadecimal and shortened IPv4 forms into ordinary ones.
+pub fn validate_webhook_url(raw: &str) -> Result<Url, AppError> {
+    let url = Url::parse(raw).map_err(|e| config_error(format!("Invalid webhook URL: {}", e)))?;
 
     // Only HTTPS allowed
-    if parsed.scheme() != "https" {
-        return Err(AppError::IntegrationError {
-            code: IntegrationErrorCode::ConfigurationMissing,
-            message: format!(
-                "Webhook URL must use https scheme, got '{}'",
-                parsed.scheme()
-            ),
-        });
+    if url.scheme() != "https" {
+        return Err(config_error(format!(
+            "Webhook URL must use https scheme, got '{}'",
+            url.scheme()
+        )));
     }
 
-    let host = parsed.host().ok_or_else(|| AppError::IntegrationError {
-        code: IntegrationErrorCode::ConfigurationMissing,
-        message: "Webhook URL must include a host".into(),
-    })?;
-
-    // Block literal loopback, private, link-local, and unspecified addresses.
-    // Using Url::host avoids bracket-format differences for IPv6 hosts.
-    let blocked = match host {
-        Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
-        Host::Ipv4(ip) => {
-            ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()
-        }
-        Host::Ipv6(ip) => {
-            let first = ip.segments()[0];
-            ip.is_loopback()
-                || ip.is_unspecified()
-                || first & 0xfe00 == 0xfc00 // fc00::/7 unique-local
-                || first & 0xffc0 == 0xfe80 // fe80::/10 link-local
-        }
+    let blocked = match url.host() {
+        None => return Err(config_error("Webhook URL must include a host")),
+        Some(Host::Domain(domain)) => is_localhost_name(domain).then_some("this machine"),
+        Some(Host::Ipv4(ip)) => blocked_address_class(ip.into()),
+        Some(Host::Ipv6(ip)) => blocked_address_class(ip.into()),
     };
 
-    if blocked {
-        return Err(AppError::IntegrationError {
-            code: IntegrationErrorCode::ConfigurationMissing,
-            message: format!("Webhook URL targets a blocked internal host: {}", host),
-        });
+    if let Some(class) = blocked {
+        return Err(config_error(format!(
+            "Webhook URL targets a blocked internal host: {} ({class})",
+            url.host_str().unwrap_or_default()
+        )));
     }
 
-    Ok(())
+    Ok(url)
 }
 
 /// Fire a webhook by POSTing a JSON payload to the configured URL.
 ///
 /// If a secret is configured, the request includes an `X-Webhook-Signature`
-/// header containing `sha256={hex_digest}`.
+/// header containing `sha256={hex_digest}`. Only hosts on the public internet
+/// are accepted and redirects are not followed.
 pub async fn fire_webhook(
     config: &WebhookConfig,
     event: &str,
     payload: serde_json::Value,
     guard: &NetworkGuard,
 ) -> Result<(), AppError> {
+    fire_webhook_with(config, event, payload, guard, system_resolve).await
+}
+
+/// Look a host name up with the system resolver, as the HTTP client would.
+async fn system_resolve(host: String, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    let lookup = tokio::task::spawn_blocking(move || {
+        (host.as_str(), port)
+            .to_socket_addrs()
+            .map(Iterator::collect)
+    });
+    tokio::time::timeout(LOOKUP_TIMEOUT, lookup)
+        .await
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
+        .map_err(std::io::Error::other)?
+}
+
+async fn fire_webhook_with<R, F>(
+    config: &WebhookConfig,
+    event: &str,
+    payload: serde_json::Value,
+    guard: &NetworkGuard,
+    resolve: R,
+) -> Result<(), AppError>
+where
+    R: FnOnce(String, u16) -> F,
+    F: Future<Output = std::io::Result<Vec<SocketAddr>>>,
+{
     if config.url.is_empty() {
-        return Err(AppError::IntegrationError {
-            code: IntegrationErrorCode::ConfigurationMissing,
-            message: "Webhook URL cannot be empty".into(),
-        });
+        return Err(config_error("Webhook URL cannot be empty"));
     }
 
-    validate_webhook_url(&config.url)?;
+    let url = validate_webhook_url(&config.url)?;
+    // Before the lookup, so that offline and local-only mode cause no traffic.
+    guard.check_url(&url)?;
+    let destination = check_destination(url, resolve).await?;
 
     let body = serde_json::json!({
         "event": event,
@@ -135,23 +211,93 @@ pub async fn fire_webhook(
         message: format!("Failed to serialize webhook body: {}", e),
     })?;
 
-    let mut req = guard
-        .client()
-        .post(&config.url)
-        .header("Content-Type", "application/json")
-        .header("X-Webhook-Event", event);
+    let signature = match &config.secret {
+        Some(secret) if !secret.is_empty() => Some(compute_signature(secret, &body_bytes)?),
+        _ => None,
+    };
 
-    if let Some(secret) = &config.secret {
-        if !secret.is_empty() {
-            let sig = compute_signature(secret, &body_bytes)?;
-            req = req.header("X-Webhook-Signature", format!("sha256={}", sig));
+    deliver(destination, event, body_bytes, signature, guard).await
+}
+
+/// A webhook URL that passed every check, with the addresses its host name may
+/// be connected to. An IP literal needs no lookup and has none.
+struct Destination {
+    url: Url,
+    addresses: Vec<SocketAddr>,
+}
+
+/// Look a host name up once and refuse it if any answer is an internal address.
+/// The delivery connects to these answers and nothing else.
+async fn check_destination<R, F>(url: Url, resolve: R) -> Result<Destination, AppError>
+where
+    R: FnOnce(String, u16) -> F,
+    F: Future<Output = std::io::Result<Vec<SocketAddr>>>,
+{
+    // `validate_webhook_url` has already judged an IP literal.
+    let Some(name) = url.domain().map(str::to_string) else {
+        return Ok(Destination {
+            url,
+            addresses: Vec::new(),
+        });
+    };
+    let unreachable = |reason: String| AppError::NetworkError {
+        code: NetworkErrorCode::ConnectionFailed,
+        message: format!("Webhook host {name} {reason}, so nothing was sent."),
+    };
+
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addresses = resolve(name.clone(), port)
+        .await
+        .map_err(|e| unreachable(format!("could not be looked up ({e})")))?;
+    if addresses.is_empty() {
+        return Err(unreachable("has no address".into()));
+    }
+    for address in &addresses {
+        if let Some(class) = blocked_address_class(address.ip()) {
+            return Err(config_error(format!(
+                "Webhook host {name} resolves to {} ({class}), so nothing was sent.",
+                address.ip()
+            )));
         }
     }
 
-    let req = req.body(body_bytes);
+    Ok(Destination { url, addresses })
+}
 
-    let resp = guard.request(req).await?;
+/// POST the body to a checked destination. A redirect is not followed: it would
+/// take the payload and its signature to a host that was never checked.
+async fn deliver(
+    destination: Destination,
+    event: &str,
+    body: Vec<u8>,
+    signature: Option<String>,
+    guard: &NetworkGuard,
+) -> Result<(), AppError> {
+    let Destination { url, addresses } = destination;
+    let guard = guard.without_redirects(url.domain().map(|name| (name, addresses.as_slice())))?;
+
+    let mut req = guard
+        .client()
+        .post(url)
+        .header("Content-Type", "application/json")
+        .header("X-Webhook-Event", event);
+
+    if let Some(signature) = signature {
+        req = req.header("X-Webhook-Signature", format!("sha256={}", signature));
+    }
+
+    let resp = guard.request(req.body(body)).await?;
     let status = resp.status();
+
+    if status.is_redirection() {
+        return Err(AppError::IntegrationError {
+            code: IntegrationErrorCode::ApiError,
+            message: format!(
+                "The webhook endpoint answered {status}. Redirects are not followed, so \
+                 nothing was delivered to the new location. Enter the final URL instead."
+            ),
+        });
+    }
 
     if !status.is_success() {
         let error_text = resp.text().await.unwrap_or_default();
@@ -168,6 +314,384 @@ pub async fn fire_webhook(
 mod tests {
     use super::*;
     use crate::error::StorageErrorCode;
+    use crate::settings::NetworkPolicy;
+    use std::future::{ready, Ready};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    type Lookup = Ready<std::io::Result<Vec<SocketAddr>>>;
+
+    fn hook(url: &str) -> Url {
+        Url::parse(url).unwrap()
+    }
+
+    /// A name lookup that answers with these addresses, on the port asked for.
+    fn answers(addresses: &[&str]) -> impl FnOnce(String, u16) -> Lookup {
+        let addresses: Vec<IpAddr> = addresses.iter().map(|ip| ip.parse().unwrap()).collect();
+        move |_host, port| {
+            ready(Ok(addresses
+                .into_iter()
+                .map(|ip| SocketAddr::new(ip, port))
+                .collect()))
+        }
+    }
+
+    /// The address must be refused both when written in the URL and when a host
+    /// name turns out to have it.
+    async fn assert_internal(address: &str) {
+        let literal = match address.parse::<IpAddr>().unwrap() {
+            IpAddr::V4(ip) => format!("https://{ip}/hook"),
+            IpAddr::V6(ip) => format!("https://[{ip}]/hook"),
+        };
+        assert!(
+            validate_webhook_url(&literal).is_err(),
+            "{literal} was accepted"
+        );
+
+        let url = hook("https://internal.webhook.test/hook");
+        match check_destination(url, answers(&[address])).await {
+            Ok(_) => panic!("a name resolving to {address} was accepted"),
+            Err(error) => assert!(error.to_string().contains("nothing was sent"), "{error}"),
+        }
+    }
+
+    async fn read_request(stream: &mut TcpStream) -> String {
+        let mut data = Vec::new();
+        let mut buffer = [0u8; 1024];
+        loop {
+            let read = stream.read(&mut buffer).await.unwrap_or(0);
+            data.extend_from_slice(&buffer[..read]);
+            let text = String::from_utf8_lossy(&data);
+            let complete = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                let head = head.to_ascii_lowercase();
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse::<usize>().ok());
+                body.len() >= length.unwrap_or(0)
+            });
+            if complete || read == 0 {
+                return text.into_owned();
+            }
+        }
+    }
+
+    /// A local server that records every request and answers each with `status`.
+    async fn server(status: &str, headers: &str) -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let response =
+            format!("HTTP/1.1 {status}\r\n{headers}Content-Length: 0\r\nConnection: close\r\n\r\n");
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&requests);
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let request = read_request(&mut stream).await;
+                recorded.lock().unwrap().push(request);
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+        (address, requests)
+    }
+
+    #[test]
+    fn signature_matches_the_rfc_4231_vector() {
+        assert_eq!(
+            compute_signature("Jefe", b"what do ya want for nothing?").unwrap(),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_loopback_destinations() {
+        for address in ["127.0.0.1", "127.255.255.254", "::1"] {
+            assert_internal(address).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_private_destinations() {
+        for address in [
+            "10.0.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "fec0::1",
+        ] {
+            assert_internal(address).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_link_local_destinations() {
+        for address in ["169.254.169.254", "169.254.0.1", "fe80::1", "febf::1"] {
+            assert_internal(address).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_unique_local_destinations() {
+        for address in ["fc00::1", "fd12:3456:789a::1"] {
+            assert_internal(address).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_unspecified_destinations() {
+        for address in ["0.0.0.0", "0.1.2.3", "::"] {
+            assert_internal(address).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_ipv4_mapped_destinations() {
+        for address in [
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:10.0.0.1",
+            "::ffff:192.168.1.1",
+            "::ffff:0.0.0.0",
+        ] {
+            assert_internal(address).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_ipv6_forms_that_carry_an_internal_ipv4_address() {
+        for address in [
+            "::127.0.0.1",        // IPv4-compatible
+            "::ffff:0:127.0.0.1", // IPv4-translated
+            "64:ff9b::7f00:1",    // NAT64
+            "64:ff9b::a00:1",
+            "64:ff9b:1::808:808", // NAT64 prefix for local use
+            "2002:7f00:1::1",     // 6to4
+            "2002:c0a8:101::1",
+        ] {
+            assert_internal(address).await;
+        }
+    }
+
+    #[test]
+    fn rejects_ipv4_written_in_other_notations() {
+        // The URL parser turns each of these into an ordinary IPv4 address.
+        for url in [
+            "https://2130706433/",
+            "https://0x7f000001/",
+            "https://017700000001/",
+            "https://0x7f.0.0.1/",
+            "https://0177.0.0.1/",
+            "https://127.1/",
+            "https://127.0.0.1./",
+            "https://%31%32%37.0.0.1/",
+            "https://\u{ff11}\u{ff12}\u{ff17}.0.0.1/",
+            "https://2852039166/",
+            "https://0xa9fea9fe/",
+            "https://0/",
+        ] {
+            assert!(validate_webhook_url(url).is_err(), "{url} was accepted");
+        }
+    }
+
+    #[test]
+    fn rejects_localhost_names() {
+        for url in [
+            "https://localhost/",
+            "https://LOCALHOST/",
+            "https://localhost./",
+            "https://api.localhost/",
+            "https://Api.LocalHost./",
+        ] {
+            assert!(validate_webhook_url(url).is_err(), "{url} was accepted");
+        }
+        // Only the reserved label counts.
+        for url in [
+            "https://localhost.example.com/",
+            "https://notlocalhost.example.com/",
+        ] {
+            assert!(validate_webhook_url(url).is_ok(), "{url} was refused");
+        }
+    }
+
+    #[tokio::test]
+    async fn accepts_public_destinations() {
+        for url in [
+            "https://93.184.216.34/hook",
+            "https://8.8.8.8:8443/hook",
+            "https://[2606:4700:4700::1111]/hook",
+            "https://[::ffff:8.8.8.8]/hook",
+            "https://[64:ff9b::808:808]/hook",
+            "https://[2002:808:808::1]/hook",
+        ] {
+            assert!(validate_webhook_url(url).is_ok(), "{url} was refused");
+        }
+
+        // A host name may be connected to exactly what the lookup gave.
+        let destination = check_destination(
+            hook("https://hooks.example.com/x"),
+            answers(&["93.184.216.34", "2606:4700:4700::1111"]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            destination.addresses,
+            [
+                "93.184.216.34:443".parse::<SocketAddr>().unwrap(),
+                "[2606:4700:4700::1111]:443".parse().unwrap(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn one_internal_address_among_public_ones_rejects_the_name() {
+        let result = check_destination(
+            hook("https://hooks.example.com/"),
+            answers(&["93.184.216.34", "10.0.0.5"]),
+        )
+        .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn name_without_an_address_sends_nothing() {
+        let failing =
+            |_: String, _: u16| -> Lookup { ready(Err(std::io::Error::other("no such host"))) };
+        let url = "https://hooks.example.com/";
+        for result in [
+            check_destination(hook(url), failing).await,
+            check_destination(hook(url), answers(&[])).await,
+        ] {
+            match result {
+                Ok(_) => panic!("accepted a host without an address"),
+                Err(error) => assert!(error.to_string().contains("nothing was sent"), "{error}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_is_sent_to_a_name_that_resolves_inside() {
+        let (address, requests) = server("200 OK", "").await;
+        let config = WebhookConfig {
+            url: format!("https://internal.webhook.test:{}/hook", address.port()),
+            secret: None,
+        };
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+
+        let error = fire_webhook_with(
+            &config,
+            "transcript.completed",
+            serde_json::json!({}),
+            &guard,
+            answers(&["127.0.0.1"]),
+        )
+        .await
+        .expect_err("a name that resolves to this machine");
+
+        assert!(
+            error.to_string().contains("resolves to 127.0.0.1"),
+            "{error}"
+        );
+        assert!(requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn network_policy_is_applied_before_the_name_is_looked_up() {
+        let config = WebhookConfig {
+            url: "https://hooks.example.com/".into(),
+            secret: None,
+        };
+        for policy in [NetworkPolicy::Offline, NetworkPolicy::LocalOnly] {
+            let guard = NetworkGuard::new(policy).unwrap();
+            let lookup = |_: String, _: u16| -> Lookup { panic!("the name was looked up") };
+            let result = fire_webhook_with(
+                &config,
+                "transcript.completed",
+                serde_json::json!({}),
+                &guard,
+                lookup,
+            )
+            .await;
+            assert!(matches!(
+                result,
+                Err(AppError::NetworkError {
+                    code: NetworkErrorCode::PolicyBlocked,
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn redirect_is_not_followed() {
+        let (elsewhere, followed) = server("200 OK", "").await;
+        let location = format!("Location: http://{elsewhere}/\r\n");
+        let (endpoint, _) = server("307 Temporary Redirect", &location).await;
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+        // Plain http and a loopback address: `deliver` is past the URL checks.
+        let destination = Destination {
+            url: hook(&format!("http://{endpoint}/hook")),
+            addresses: Vec::new(),
+        };
+
+        let result = deliver(
+            destination,
+            "transcript.completed",
+            b"{}".to_vec(),
+            Some("abc".into()),
+            &guard,
+        )
+        .await;
+
+        assert!(
+            followed.lock().unwrap().is_empty(),
+            "the payload went on to the redirect target"
+        );
+        let error = result.expect_err("a redirect is a failed delivery");
+        assert!(
+            error.to_string().contains("Redirects are not followed"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn delivery_connects_to_the_checked_address() {
+        let (address, requests) = server("200 OK", "").await;
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+        // ".test" never resolves, so arriving shows there was no second lookup.
+        let destination = Destination {
+            url: hook(&format!(
+                "http://hooks.webhook.test:{}/hook",
+                address.port()
+            )),
+            addresses: vec![address],
+        };
+        let body = br#"{"event":"x"}"#.to_vec();
+        let signature = compute_signature("s3cret", &body).unwrap();
+
+        deliver(
+            destination,
+            "transcript.completed",
+            body,
+            Some(signature.clone()),
+            &guard,
+        )
+        .await
+        .unwrap();
+
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        let request = requests[0].to_ascii_lowercase();
+        assert!(request.starts_with("post /hook http/1.1\r\n"), "{request}");
+        for header in [
+            format!("host: hooks.webhook.test:{}", address.port()),
+            "x-webhook-event: transcript.completed".into(),
+            format!("x-webhook-signature: sha256={signature}"),
+        ] {
+            assert!(request.contains(&header), "{header} is missing: {request}");
+        }
+        assert!(requests[0].ends_with(r#"{"event":"x"}"#), "{request}");
+    }
 
     #[test]
     fn test_compute_signature() {
@@ -261,5 +785,6 @@ mod tests {
     #[test]
     fn test_validate_webhook_url_link_local_ipv6_rejected() {
         assert!(validate_webhook_url("https://fe80::1/webhook").is_err());
+        assert!(validate_webhook_url("https://[fe80::1]/webhook").is_err());
     }
 }
