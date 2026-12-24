@@ -6,6 +6,19 @@ on:
     branches: [master, develop, "milestone*/**"]
   pull_request:
     branches: [master, develop]
+  # Lets the release workflow reuse these checks.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer run of a pull request or feature branch cancels the older one. Each run
+# on master or develop gets a group of its own (its run id), so it is never
+# cancelled: a shared group would still drop a queued run when a newer one arrives.
+# The "ci-" prefix keeps this group apart from any group of a calling workflow.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop') && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -15,6 +28,8 @@ jobs:
   rust-checks:
     name: Rust Checks
     runs-on: macos-latest
+    # A cold cache compiles whisper.cpp, CTranslate2 and oneDNN from source.
+    timeout-minutes: 90
     env:
       # The runner does not strip ANSI colour codes before applying problem matchers,
       # so coloured cargo output would produce no annotations.
@@ -61,6 +76,7 @@ jobs:
   frontend-checks:
     name: Frontend Checks
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -86,6 +102,8 @@ jobs:
     name: Build macOS App
     runs-on: macos-latest
     needs: [rust-checks, frontend-checks]
+    # A release build with LTO; a cold cache compiles the native libraries again.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -117,12 +135,12 @@ jobs:
           CLANG_RT_DIR=$(xcrun clang -print-runtime-dir)
           echo "RUSTFLAGS=-C link-arg=-L${CLANG_RT_DIR} -C link-arg=-lclang_rt.osx" >> "$GITHUB_ENV"
 
+      # No updater signing key here: --no-bundle creates no updater artifacts, so
+      # nothing is signed. Only the release workflow gets the key.
       - name: Build Tauri app
         run: npx tauri build --no-bundle
         env:
           MACOSX_DEPLOYMENT_TARGET: "13.0"
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
   # Disabled: E2E requires a compiled Tauri binary. Re-enable when CI produces a runnable app bundle.
   e2e:
