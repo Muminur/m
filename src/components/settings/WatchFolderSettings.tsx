@@ -11,15 +11,32 @@ import { formatError } from "@/lib/formatError";
 import type { WatchFolderConfig } from "@/lib/types";
 
 /**
+ * How long a folder has to be missing from the backend's list before that is
+ * said: at startup the folders are registered in the background.
+ */
+const RECHECK_MS = 2000;
+
+/**
  * Changes run one at a time, across remounts too: each one reads the saved list
  * only when the one before it has finished, so none writes over another.
  */
 let lastChange: Promise<void> = Promise.resolve();
 
-function queueChange(change: (folders: WatchFolderConfig[]) => Promise<void>) {
+function queueChange(change: (folders: WatchFolderConfig[]) => Promise<void>): Promise<void> {
   lastChange = lastChange
     .then(() => change(useSettingsStore.getState().settings?.watchFolders ?? []))
     .catch((error) => console.error("Watch folder change failed:", error));
+  return lastChange;
+}
+
+/** Those of `paths` that the backend is not watching; none when it cannot say. */
+async function findUnwatched(paths: string[]): Promise<string[]> {
+  try {
+    const watched = new Set(await invoke<string[]>("list_watch_folders"));
+    return paths.filter((path) => !watched.has(path));
+  } catch {
+    return [];
+  }
 }
 
 export function WatchFolderSettings() {
@@ -28,35 +45,53 @@ export function WatchFolderSettings() {
   const { models, loadModels } = useModelStore();
   const watchFolders = useMemo(() => settings?.watchFolders ?? [], [settings?.watchFolders]);
   const downloadedModels = useMemo(() => models.filter((model) => model.isDownloaded), [models]);
-  /** Path keys the backend is watching; null until it has said. */
-  const [watched, setWatched] = useState<Set<string> | null>(null);
+  /** Enabled folders the backend is not watching. */
+  const [unwatched, setUnwatched] = useState<string[]>([]);
+  /** Counts finished additions, removals and toggles: each is checked. */
+  const [changes, setChanges] = useState(0);
+  // A string, so that the check runs when the enabled folders change and not
+  // for every new settings object.
+  const enabledPaths = JSON.stringify(
+    watchFolders.filter((folder) => folder.enabled).map((folder) => folder.path)
+  );
 
   useEffect(() => {
     if (models.length === 0) void loadModels();
   }, [loadModels, models.length]);
 
-  // Asked again after every saved change.
   useEffect(() => {
-    let stale = false;
-    Promise.resolve(invoke<string[]>("list_watch_folders"))
-      .then((paths) => {
-        if (!stale) setWatched(new Set(paths.map(normalizedPathKey)));
-      })
-      // Without an answer nothing can be said about any folder.
-      .catch(() => {
-        if (!stale) setWatched(null);
-      });
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const paths = JSON.parse(enabledPaths) as string[];
+    void findUnwatched(paths).then((missing) => {
+      if (cancelled) return;
+      // A folder that is watched now loses its note at once. A new one gets it
+      // only if it is still missing a little later.
+      setUnwatched((shown) => shown.filter((path) => missing.includes(path)));
+      if (missing.length === 0) return;
+      timer = setTimeout(() => {
+        void findUnwatched(paths).then((stillMissing) => {
+          if (!cancelled) setUnwatched(stillMissing);
+        });
+      }, RECHECK_MS);
+    });
     return () => {
-      stale = true;
+      cancelled = true;
+      clearTimeout(timer);
     };
-  }, [watchFolders]);
+  }, [enabledPaths, changes]);
+
+  /** Run a change in its turn, then look again at what is being watched. */
+  const applyAndCheck = useCallback((change: (folders: WatchFolderConfig[]) => Promise<void>) => {
+    void queueChange(change).then(() => setChanges((count) => count + 1));
+  }, []);
 
   const addFolder = useCallback(async () => {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected !== "string") return;
 
     const path = trimTrailingSeparators(selected);
-    queueChange(async (folders) => {
+    applyAndCheck(async (folders) => {
       const pathKey = normalizedPathKey(path);
       if (folders.some((folder) => normalizedPathKey(folder.path) === pathKey)) {
         toast.error(t("watch_folders.duplicate"));
@@ -84,11 +119,11 @@ export function WatchFolderSettings() {
         toast.error(t("watch_folders.watch_failed", { error: formatError(err) }));
       }
     });
-  }, [updateSettings, t]);
+  }, [applyAndCheck, updateSettings, t]);
 
   const removeFolder = useCallback(
     (path: string) => {
-      queueChange(async (folders) => {
+      applyAndCheck(async (folders) => {
         if (!folders.some((folder) => folder.path === path)) return;
 
         let nativeStopped = false;
@@ -107,13 +142,13 @@ export function WatchFolderSettings() {
         }
       });
     },
-    [updateSettings, t]
+    [applyAndCheck, updateSettings, t]
   );
 
   /** `enabled` is what the clicked button offered, so a double click stays one change. */
   const setFolderEnabled = useCallback(
     (path: string, enabled: boolean) => {
-      queueChange(async (folders) => {
+      applyAndCheck(async (folders) => {
         const current = folders.find((folder) => folder.path === path);
         if (!current || current.enabled === enabled) return;
 
@@ -136,7 +171,7 @@ export function WatchFolderSettings() {
         }
       });
     },
-    [updateSettings, t]
+    [applyAndCheck, updateSettings, t]
   );
 
   const changeFolder = useCallback(
@@ -214,7 +249,7 @@ export function WatchFolderSettings() {
                 </div>
               </div>
 
-              {folder.enabled && watched && !watched.has(normalizedPathKey(folder.path)) && (
+              {folder.enabled && unwatched.includes(folder.path) && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">
                   <span className="font-medium">{t("watch_folders.not_watching")}</span>
                   {": "}

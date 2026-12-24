@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { WatchFolderSettings } from "@/components/settings/WatchFolderSettings";
 import { useSettingsStore } from "@/stores/settingsStore";
 import i18n from "@/i18n";
@@ -55,7 +56,10 @@ function answer(command: string, args: unknown): Promise<unknown> {
 }
 
 /** Let everything queued on promises run. */
-const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
+
+/** Past the wait before a missing folder is reported. */
+const waitForRecheck = () => act(() => vi.advanceTimersByTimeAsync(2000));
 
 /** Answer saves one after another until no more arrive. */
 async function answerSaves() {
@@ -94,11 +98,17 @@ async function renderSettings(folders: SavedFolder[]) {
 describe("WatchFolderSettings saves", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
+    vi.useFakeTimers();
     vi.clearAllMocks();
     watched = new Set(["/audio/a", "/audio/b"]);
     unanswered = [];
     invokeMock.mockImplementation(answer);
     openMock.mockResolvedValue("/audio/c");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("rapid_changes_do_not_overwrite_each_other", async () => {
@@ -136,6 +146,10 @@ describe("WatchFolderSettings saves", () => {
       { path: "/audio/off", enabled: false },
     ]);
 
+    // Not on first paint: the backend registers folders in the background.
+    expect(screen.queryByText("Not watching")).not.toBeInTheDocument();
+    await waitForRecheck();
+
     const note = screen.getByText("Not watching");
     expect(note.closest("[data-testid=watch-folder]")).toHaveTextContent("/audio/a");
     expect(
@@ -148,6 +162,76 @@ describe("WatchFolderSettings saves", () => {
     expect(screen.queryByText("Not watching")).not.toBeInTheDocument();
     await click(screen.getAllByTitle("Enable")[0]);
     await answerSaves();
+    await waitForRecheck();
     expect(screen.queryByText("Not watching")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about a folder that is registered while it waits", async () => {
+    // A listing made while the backend is still registering at startup.
+    watched = new Set();
+    await renderSettings([{ path: "/audio/a", enabled: true }]);
+    watched.add("/audio/a");
+
+    await waitForRecheck();
+
+    expect(screen.queryByText("Not watching")).not.toBeInTheDocument();
+  });
+
+  it("compares the listed folders by their exact path", async () => {
+    watched = new Set(["/audio/a"]);
+    await renderSettings([
+      { path: "/audio/a", enabled: true },
+      { path: "/Audio/a", enabled: true },
+    ]);
+    await waitForRecheck();
+
+    const notes = screen.getAllByText("Not watching");
+    expect(notes).toHaveLength(1);
+    expect(notes[0].closest("[data-testid=watch-folder]")).toHaveTextContent("/Audio/a");
+  });
+
+  it("looks again after a change that could not be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderSettings([{ path: "/audio/a", enabled: true }]);
+    // Removing is not saved, and the folder is gone when it is to be restored.
+    invokeMock.mockImplementation((command: string, args: unknown) => {
+      if (command === "update_settings") return Promise.reject("disk full");
+      if (command === "add_watch_folder") return Promise.reject("Watch folder does not exist");
+      return answer(command, args);
+    });
+
+    await click(screen.getByTitle("Remove"));
+    await waitForRecheck();
+
+    expect(screen.getByText("Not watching")).toBeInTheDocument();
+  });
+
+  it("shows why a folder cannot be watched and leaves it off", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderSettings([{ path: "/audio/a", enabled: false }]);
+    invokeMock.mockImplementation((command: string, args: unknown) =>
+      command === "add_watch_folder"
+        ? Promise.reject({
+            kind: "StorageError",
+            detail: {
+              code: "IoError",
+              message: `Watch folder cannot be read (denied): ${(args as { folderPath: string }).folderPath}`,
+            },
+          })
+        : answer(command, args)
+    );
+
+    await click(screen.getByRole("button", { name: "Add Folder" }));
+    await click(screen.getByTitle("Enable"));
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Could not watch folder: Watch folder cannot be read (denied): /audio/c"
+    );
+    expect(toast.error).toHaveBeenCalledWith(
+      "Could not update watch folder: Watch folder cannot be read (denied): /audio/a"
+    );
+    expect(screen.queryByText("/audio/c")).not.toBeInTheDocument();
+    expect(screen.getByTitle("Enable")).toBeInTheDocument();
+    expect(unanswered).toHaveLength(0); // Nothing was saved.
   });
 });
