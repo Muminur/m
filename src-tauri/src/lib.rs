@@ -557,4 +557,25 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn webview_cannot_download_or_install_updates_itself() {
+        // The plugin's own commands would get round `download_and_install_update`,
+        // which refuses to install during a recording and saves it first.
+        let mut updater = Vec::new();
+        for json in [
+            include_str!("../capabilities/default.json"),
+            include_str!("../capabilities/floating-recorder.json"),
+        ] {
+            let capability: serde_json::Value =
+                serde_json::from_str(json).expect("a capability must be valid JSON");
+            let granted = permissions(&capability).into_iter();
+            updater.extend(
+                granted
+                    .filter(|permission| permission.starts_with("updater:"))
+                    .map(str::to_string),
+            );
+        }
+        assert_eq!(updater, ["updater:allow-check"]);
+    }
 }
