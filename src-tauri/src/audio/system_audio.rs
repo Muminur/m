@@ -1,3 +1,10 @@
+//! System audio capture abstraction.
+//!
+//! Platform support:
+//! - Windows: WASAPI loopback via cpal output device (supported)
+//! - macOS: ScreenCaptureKit via Swift plugin (future M5.2)
+//! - Linux: PulseAudio monitor source via cpal (future)
+
 #[cfg(target_os = "windows")]
 use crate::error::{AppError, AudioErrorCode};
 #[cfg(target_os = "windows")]
@@ -6,13 +13,6 @@ use std::path::PathBuf;
 /// Maximum recording duration: 4 hours in seconds.
 #[cfg(target_os = "windows")]
 const MAX_RECORDING_DURATION_SECS: u64 = 4 * 60 * 60;
-
-/// System audio capture abstraction.
-///
-/// Platform support:
-/// - Windows: WASAPI loopback via cpal output device (supported)
-/// - macOS: ScreenCaptureKit via Swift plugin (future M5.2)
-/// - Linux: PulseAudio monitor source via cpal (future)
 
 #[cfg(target_os = "windows")]
 pub mod wasapi_loopback {
