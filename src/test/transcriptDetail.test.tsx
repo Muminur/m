@@ -425,4 +425,30 @@ describe("TranscriptDetail", () => {
       }
     );
   });
+
+  it("gives the failure toast the job's id", async () => {
+    const listeners = new Map<string, (event: { payload: Record<string, unknown> }) => void>();
+    mockListen.mockImplementation(
+      (eventName: string, handler: (event: { payload: Record<string, unknown> }) => void) => {
+        listeners.set(eventName, handler);
+        return Promise.resolve(() => {});
+      }
+    );
+    mockInvoke.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === "get_transcript" ? MOCK_DETAIL : undefined)
+    );
+    renderWithRoute("/library/t1");
+    await waitFor(() => expect(listeners.get("transcription:error")).toBeDefined());
+
+    await act(async () => {
+      listeners.get("transcription:error")?.({
+        payload: { jobId: "job-1", transcriptId: "t1", error: "Inference failed" },
+      });
+    });
+
+    expect(mockToastError).toHaveBeenCalledWith("Transcription failed: Inference failed", {
+      duration: 10000,
+      id: "transcription-error-job-1",
+    });
+  });
 });

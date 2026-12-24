@@ -431,6 +431,30 @@ describe("watchFolderBridge", () => {
     dispose();
   });
 
+  it("gives the failure toast the job's id", async () => {
+    const { initWatchFolderBridge } = await import("../watchFolderBridge");
+    const dispose = await initWatchFolderBridge();
+
+    await emit("watch:file-detected", {
+      folderPath: "/watched",
+      filePath: "/watched/broken.wav",
+      fileName: "broken.wav",
+      status: "detected",
+    });
+    await vi.waitFor(() => expect(toastInfo).toHaveBeenCalled());
+    await emit("transcription:error", {
+      jobId: "job-1",
+      transcriptId: "transcript-1",
+      error: "decoder failed",
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Could not transcribe broken.wav: decoder failed", {
+      duration: 10_000,
+      id: "transcription-error-job-1",
+    });
+    dispose();
+  });
+
   it.each([
     ["transcription:error", { error: "decoder failed" }],
     ["transcription:cancelled", {}],

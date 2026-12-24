@@ -7,6 +7,7 @@ import {
   type YouTubeImportJob,
 } from "@/stores/transcriptionJobStore";
 import { useTranscriptStore } from "@/stores/transcriptStore";
+import { transcriptionErrorToastId } from "./transcriptionErrors";
 import i18n from "@/i18n";
 
 export type NavigateFn = (path: string) => void;
@@ -46,7 +47,11 @@ function announceFileJob(job: FileTranscriptionJob | null, before: FileTranscrip
     if (job.transcriptId && shown === job.transcriptId) return;
     const error = job.rejectedBusy ? i18n.t("transcription_jobs.busy") : job.error;
     // No action: the backend deletes the empty transcript of a failed job.
-    toast.error(i18n.t("transcription_jobs.failed", { file, error }), { duration: TOAST_MS });
+    toast.error(i18n.t("transcription_jobs.failed", { file, error }), {
+      duration: TOAST_MS,
+      // A job that never started has no id to share.
+      id: job.jobId ? transcriptionErrorToastId(job.jobId) : undefined,
+    });
   }
 }
 

@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Clock, FileAudio, FileText, Loader2 } from "lucide-react";
 import type { Segment } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
+import { transcriptionErrorToastId } from "@/lib/transcriptionErrors";
 import {
   cancelBackgroundTranscription,
   startTranscriptionInBackground,
@@ -196,7 +197,11 @@ export function TranscriptDetail() {
         // Only process scoped errors for this open transcript.
         if (event.payload.transcriptId !== id) return;
         endWithoutResult();
-        toast.error(`Transcription failed: ${event.payload.error}`, { duration: 10000 });
+        const { jobId, error } = event.payload;
+        toast.error(`Transcription failed: ${error}`, {
+          duration: 10000,
+          id: jobId ? transcriptionErrorToastId(jobId) : undefined,
+        });
       }
     );
 

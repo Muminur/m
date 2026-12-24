@@ -3,7 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import type { WhisperModel } from "./types";
 import { formatError } from "./formatError";
-import { isTranscriptionBusyError } from "./transcriptionErrors";
+import { isTranscriptionBusyError, transcriptionErrorToastId } from "./transcriptionErrors";
 import { useTranscriptStore } from "@/stores/transcriptStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
 import { isFileJobActive, useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
@@ -400,7 +400,10 @@ function conclude(job: Job, terminal: TerminalEvent) {
   } else if (terminal.kind === "error") {
     const message = formatError(terminal.payload.error);
     console.error("[autoTranscribe] transcription failed:", message);
-    toast.error(`Transcription failed: ${message}`, { duration: 10000 });
+    toast.error(`Transcription failed: ${message}`, {
+      duration: 10000,
+      id: transcriptionErrorToastId(job.jobId),
+    });
   } else {
     toast.info(CANCELLED_MESSAGE, { duration: 6000 });
   }

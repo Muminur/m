@@ -5,7 +5,7 @@ import { DEFAULT_PARAMS } from "@/components/transcription/transcriptionParams";
 import { useSettingsStore } from "@/stores/settingsStore";
 import type { AppSettings, WhisperModel } from "./types";
 import { formatError } from "./formatError";
-import { isTranscriptionBusyError } from "./transcriptionErrors";
+import { isTranscriptionBusyError, transcriptionErrorToastId } from "./transcriptionErrors";
 import { busyRetryDelayMs, hasWaitingTranscriptions } from "./autoTranscribe";
 import i18n from "@/i18n";
 
@@ -341,6 +341,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
       }),
       {
         duration: 10_000,
+        id: transcriptionErrorToastId(jobId),
       }
     );
   }

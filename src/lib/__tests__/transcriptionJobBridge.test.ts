@@ -248,7 +248,7 @@ describe("transcriptionJobBridge", () => {
       expect(toast.error).toHaveBeenCalledTimes(1);
       expect(toast.error).toHaveBeenCalledWith(
         "Could not transcribe talk.wav: Inference failed",
-        expect.anything()
+        expect.objectContaining({ id: "transcription-error-job-1" })
       );
       expect(toastAction("error")).toBeUndefined();
       expect(toast.success).not.toHaveBeenCalled();
@@ -266,7 +266,8 @@ describe("transcriptionJobBridge", () => {
       expect(toast.error).toHaveBeenCalledWith(
         "Could not transcribe talk.wav: Another transcription is running. " +
           "Try again when it has finished.",
-        expect.anything()
+        // No job was started, so there is no id that others could share.
+        expect.not.objectContaining({ id: expect.anything() })
       );
     });
 

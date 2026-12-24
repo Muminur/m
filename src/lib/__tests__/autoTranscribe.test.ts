@@ -156,7 +156,8 @@ describe("recording auto-transcription", () => {
     expect(mocks.loadTranscript).not.toHaveBeenCalled();
     expect(mocks.toastError).toHaveBeenCalledWith(
       "Transcription failed: The recording could not be decoded",
-      { duration: 10000 }
+      // One toast per job, whoever else reports it.
+      { duration: 10000, id: "transcription-error-job-1" }
     );
   });
 
