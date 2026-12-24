@@ -1,4 +1,5 @@
 use crate::cloud_transcription::{self, CloudCostEstimate, CloudProviderInfo};
+use crate::database::undo::UndoManager;
 use crate::database::Database;
 use crate::error::{AppError, CloudTranscriptionErrorCode};
 use crate::network::guard::NetworkGuard;
@@ -187,12 +188,13 @@ pub async fn refine_with_cloud(
     provider: String,
     db: State<'_, Arc<Database>>,
     guard: State<'_, Arc<NetworkGuard>>,
+    undo_mgr: State<'_, UndoManager>,
 ) -> Result<(), AppError> {
     let api_key = get_provider_api_key(&provider)?;
     let guard_arc = Arc::clone(guard.inner());
     let hybrid = HybridTranscriber::new(guard_arc);
     hybrid
-        .refine_with_cloud(&transcript_id, &provider, &api_key, &db)
+        .refine_with_cloud(&transcript_id, &provider, &api_key, &db, &undo_mgr)
         .await
 }
 
