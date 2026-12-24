@@ -26,6 +26,7 @@ const listenerCounts = () =>
   Object.fromEntries([...listeners].map(([event, handlers]) => [event, handlers.size]));
 
 const ONE_OF_EACH = {
+  "transcription:started": 1,
   "transcription:complete": 1,
   "transcription:error": 1,
   "transcription:cancelled": 1,
@@ -88,6 +89,16 @@ describe("libraryBridge", () => {
 
     expect(useLibraryStore.getState().transcripts.map((t) => t.id)).toEqual(["new", "old"]);
     expect(useLibraryStore.getState().isLoading).toBe(false);
+  });
+
+  // A file job's row exists from the moment it starts.
+  it("refreshes_on_transcription_started", async () => {
+    await init();
+
+    emit("transcription:started", { jobId: "job-1", transcriptId: "new" });
+    await settle();
+
+    expect(useLibraryStore.getState().transcripts.map((t) => t.id)).toEqual(["new", "old"]);
   });
 
   it.each(["transcription:error", "transcription:cancelled", "recording:error"])(

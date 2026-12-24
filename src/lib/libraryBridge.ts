@@ -3,6 +3,8 @@ import { useLibraryStore } from "@/stores/libraryStore";
 
 /** Events after which the library rows may be out of date. */
 const REFRESH_EVENTS = [
+  // A new file job has its transcript row from the start.
+  "transcription:started",
   "transcription:complete",
   "transcription:error",
   "transcription:cancelled",
