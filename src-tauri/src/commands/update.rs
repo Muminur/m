@@ -2,6 +2,7 @@
 
 use crate::audio::recording::{finalize_before_exit, RecordingManager};
 use crate::error::{AppError, AudioErrorCode, NetworkErrorCode};
+use crate::logging::LogGuard;
 use crate::network::guard::NetworkGuard;
 use crate::settings::NetworkPolicy;
 use serde::Serialize;
@@ -220,6 +221,12 @@ async fn do_install(app: &AppHandle, network: &NetworkGuard) -> Result<(), AppEr
         .on_before_exit(move || {
             finalize_before_exit(&exiting_app);
             exiting_app.cleanup_before_exit();
+            // Last, so that what the steps above logged is kept: the process
+            // ends without running destructors, which would lose the lines
+            // still buffered.
+            if let Some(log) = exiting_app.try_state::<LogGuard>() {
+                log.close();
+            }
         })
         .build()
         .map_err(|e| AppError::NetworkError {
