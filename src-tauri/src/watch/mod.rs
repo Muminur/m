@@ -91,7 +91,7 @@ impl WatchFolderManager {
                                     match handler::wait_until_file_stable(&detected_path).await {
                                         Ok(true) => publish_detected_file(&app, &folder, &detected_path),
                                         Ok(false) => tracing::warn!(
-                                            "Watch folder file did not stabilize before timeout: {:?}",
+                                            "Gave up on an unfinished watch folder file: {:?}",
                                             detected_path
                                         ),
                                         Err(error) => tracing::warn!(
