@@ -5,6 +5,7 @@ import { Mic, Square, Pause, Play, Radio } from "lucide-react";
 import { useRecordingStore } from "@/stores/recordingStore";
 import { DeviceSelector } from "./DeviceSelector";
 import { handleRecordingStopped } from "@/lib/onRecordingStopped";
+import { formatDuration } from "@/lib/formatDuration";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Pause between a level reply and the next request. */
@@ -103,13 +104,6 @@ export function RecordingPanel() {
       handleRecordingStopped(navigate, result);
     }
   }, [stopRecording, navigate]);
-
-  const formatDuration = (ms: number) => {
-    const totalSec = Math.floor(ms / 1000);
-    const min = Math.floor(totalSec / 60);
-    const sec = totalSec % 60;
-    return `${min.toString().padStart(2, "0")}:${sec.toString().padStart(2, "0")}`;
-  };
 
   // Normalize level from dB (-60..0) to 0..100
   const levelPercent = Math.max(0, Math.min(100, ((audioLevel + 60) / 60) * 100));
@@ -210,7 +204,7 @@ export function RecordingPanel() {
         {/* Timer */}
         <div className="text-center">
           <span className="text-5xl font-mono font-light tabular-nums">
-            {formatDuration(durationMs)}
+            {formatDuration(durationMs, t)}
           </span>
         </div>
 

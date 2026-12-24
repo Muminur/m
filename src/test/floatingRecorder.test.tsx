@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 let backendStatus: "idle" | "recording" | "paused";
+let backendDurationMs: number;
 let commandFailures: Record<string, unknown>;
 
 /**
@@ -52,11 +53,16 @@ describe("FloatingRecorder", () => {
     vi.useFakeTimers();
     vi.spyOn(console, "error").mockImplementation(() => {});
     backendStatus = "idle";
+    backendDurationMs = 61000;
     commandFailures = {};
     invokeMock.mockReset().mockImplementation((command: string) => {
       if (command in commandFailures) return Promise.reject(commandFailures[command]);
       if (command === "get_recording_level") {
-        return Promise.resolve({ status: backendStatus, levelDb: -20, durationMs: 61000 });
+        return Promise.resolve({
+          status: backendStatus,
+          levelDb: -20,
+          durationMs: backendDurationMs,
+        });
       }
       return Promise.resolve(command === "start_recording" ? "rec-1" : undefined);
     });
@@ -119,6 +125,15 @@ describe("FloatingRecorder", () => {
     await poll();
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByText("01:01")).toBeInTheDocument();
+    expect(screen.getByText("1:01")).toBeInTheDocument();
+  });
+
+  it("shows a recording of less than a minute in seconds", async () => {
+    backendStatus = "recording";
+    backendDurationMs = 4200;
+
+    await renderRecorder();
+
+    expect(screen.getByText("4 s")).toBeInTheDocument();
   });
 });

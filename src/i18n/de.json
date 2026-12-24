@@ -87,8 +87,7 @@
     "empty": "Noch keine Stapelaufträge.",
     "file_count_one": "{{count}} Datei",
     "file_count_other": "{{count}} Dateien",
-    "eta_seconds": "~{{seconds}} s verbleibend",
-    "eta_minutes": "~{{minutes}} Min. verbleibend",
+    "eta_remaining": "~{{duration}} verbleibend",
     "start_job": "Auftrag starten",
     "pause_job": "Auftrag pausieren",
     "resume_job": "Auftrag fortsetzen",
@@ -296,7 +295,8 @@
     "restore": "Wiederherstellen",
     "loading": "Laden...",
     "error": "Fehler",
-    "success": "Erfolg"
+    "success": "Erfolg",
+    "duration_seconds": "{{seconds}} s"
   },
   "player": {
     "play": "Abspielen",

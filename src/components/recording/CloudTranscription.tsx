@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
+import { formatDuration } from "@/lib/formatDuration";
 import type { CloudProviderInfo, CloudCostEstimate } from "@/lib/aiTypes";
 import { Cloud, DollarSign, AlertTriangle } from "lucide-react";
 
@@ -18,6 +20,7 @@ export function CloudTranscription({
   onProviderSelect,
   selectedProvider,
 }: CloudTranscriptionProps) {
+  const { t } = useTranslation();
   const [providers, setProviders] = useState<CloudProviderInfo[]>([]);
   const [costEstimate, setCostEstimate] = useState<CloudCostEstimate | null>(null);
 
@@ -82,7 +85,7 @@ export function CloudTranscription({
           {costEstimate && (
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 rounded-md px-3 py-2">
               <DollarSign className="h-3.5 w-3.5" />
-              <span>Est. {costEstimate.durationMinutes.toFixed(1)} min</span>
+              <span>Est. {formatDuration(costEstimate.durationMinutes * 60_000, t)}</span>
               <span className="ml-auto font-medium">${costEstimate.estimatedUsd.toFixed(4)}</span>
             </div>
           )}

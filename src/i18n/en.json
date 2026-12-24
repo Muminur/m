@@ -87,8 +87,7 @@
     "empty": "No batch jobs yet.",
     "file_count_one": "{{count}} file",
     "file_count_other": "{{count}} files",
-    "eta_seconds": "~{{seconds}}s remaining",
-    "eta_minutes": "~{{minutes}}m remaining",
+    "eta_remaining": "~{{duration}} remaining",
     "start_job": "Start job",
     "pause_job": "Pause job",
     "resume_job": "Resume job",
@@ -296,7 +295,8 @@
     "restore": "Restore",
     "loading": "Loading...",
     "error": "Error",
-    "success": "Success"
+    "success": "Success",
+    "duration_seconds": "{{seconds}} s"
   },
   "player": {
     "play": "Play",

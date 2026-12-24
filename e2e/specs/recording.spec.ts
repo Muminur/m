@@ -17,7 +17,7 @@ test("is ready to record from the default microphone", async ({ page }) => {
     await expect(button(page, source)).toBeEnabled();
   }
   await expect(main(page).getByText("-60.0 dB")).toBeVisible();
-  await expect(main(page).getByText("00:00")).toBeVisible();
+  await expect(main(page).getByText("0 s", { exact: true })).toBeVisible();
   await expect(button(page, "Start Recording")).toBeEnabled();
   await expect(button(page, "Stop")).toHaveCount(0);
 });
@@ -47,7 +47,7 @@ test("records, pauses, stops and transcribes the recording", async ({ page, taur
   // The page reads the level and the elapsed time while it records.
   tauri.data.recorder.durationMs = 65_000;
   await expect(main(page).getByText("-20.0 dB")).toBeVisible();
-  await expect(main(page).getByText("01:05")).toBeVisible();
+  await expect(main(page).getByText("1:05", { exact: true })).toBeVisible();
 
   await button(page, "Pause").click();
   await expect(main(page).getByText("Paused")).toBeVisible();
@@ -104,7 +104,7 @@ test("the floating recorder window starts and stops a recording", async ({ page,
 
   await page.getByRole("button", { name: "Start recording" }).click();
   tauri.data.recorder.durationMs = 3_000;
-  await expect(page.getByText("00:03")).toBeVisible();
+  await expect(page.getByText("3 s", { exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: "Audio input level" })).toBeVisible();
   await page.getByRole("button", { name: "Stop recording and transcribe" }).click();
 

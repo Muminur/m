@@ -140,14 +140,22 @@ describe("RecordingPanel", () => {
     expect(screen.getByText("Paused")).toBeInTheDocument();
   });
 
-  it("displays duration in mm:ss format", async () => {
+  it("displays a minute or more as m:ss", async () => {
     useRecordingStore.setState({ durationMs: 65000 }); // 1:05
 
     await act(async () => {
       renderPanel();
     });
 
-    expect(screen.getByText("01:05")).toBeInTheDocument();
+    expect(screen.getByText("1:05")).toBeInTheDocument();
+  });
+
+  it("displays less than a minute in seconds", async () => {
+    await act(async () => {
+      renderPanel();
+    });
+
+    expect(screen.getByText("0 s")).toBeInTheDocument();
   });
 
   it("displays audio level in dB", async () => {
@@ -181,7 +189,7 @@ describe("RecordingPanel", () => {
 
     await waitFor(() => {
       expect(screen.getByText("-12.5 dB")).toBeInTheDocument();
-      expect(screen.getByText("00:04")).toBeInTheDocument();
+      expect(screen.getByText("4 s")).toBeInTheDocument();
     });
   });
 
@@ -380,7 +388,7 @@ describe("RecordingPanel", () => {
 
       await advance(1000);
       expect(levelCalls()).toBe(1);
-      expect(screen.getByText("00:07")).toBeInTheDocument();
+      expect(screen.getByText("7 s")).toBeInTheDocument();
 
       await act(async () => useRecordingStore.setState({ status: "recording" }));
       await advance(500);

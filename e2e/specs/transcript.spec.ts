@@ -78,3 +78,15 @@ test("moving the open transcript to the Trash leaves its page", async ({ page, t
   await expect(main.getByText("Select a transcript to view")).toBeVisible();
   await expect(transcribe).toHaveCount(0);
 });
+
+test("shows a few seconds of audio in seconds, in the list and on the page", async ({
+  page,
+  tauri,
+}) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", durationMs: 4_200 })];
+
+  await page.goto("/library/memo");
+
+  await expect(page.getByRole("listitem").filter({ hasText: "Memo" })).toContainText("4 s·");
+  await expect(page.getByRole("main").getByText("0 segments · 4 s")).toBeVisible();
+});

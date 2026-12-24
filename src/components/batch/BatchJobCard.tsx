@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Play, Pause, RotateCcw, X, Download, Loader2 } from "lucide-react";
 import { useBatchStore } from "@/stores/batchStore";
 import type { BatchJob } from "@/lib/batchTypes";
+import { formatDuration } from "@/lib/formatDuration";
 import { StatusBadge } from "./StatusBadge";
 import { ItemProgressBar } from "./ItemProgressBar";
 
@@ -62,11 +63,9 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
           <span className="text-xs text-muted-foreground truncate">
             {t("batch.file_count", { count: job.items.length })}
           </span>
-          {eta && (
+          {eta !== null && (
             <span className="text-xs text-muted-foreground">
-              {eta < 60
-                ? t("batch.eta_seconds", { seconds: eta })
-                : t("batch.eta_minutes", { minutes: Math.round(eta / 60) })}
+              {t("batch.eta_remaining", { duration: formatDuration(eta * 1000, t) })}
             </span>
           )}
         </div>

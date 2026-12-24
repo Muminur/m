@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Clock, FileAudio, FileText, Loader2 } from "lucide-react";
 import type { Segment } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
+import { formatDuration } from "@/lib/formatDuration";
 import { transcriptionErrorToastId } from "@/lib/transcriptionErrors";
 import {
   cancelBackgroundTranscription,
@@ -418,8 +419,8 @@ export function TranscriptDetail() {
         </div>
         <p className="text-xs text-muted-foreground mt-0.5">
           {displaySegments.length} {t("transcription.segments", "segments")}
-          {current?.transcript.durationMs &&
-            ` · ${Math.round(current.transcript.durationMs / 60000)} min`}
+          {current?.transcript.durationMs != null &&
+            ` · ${formatDuration(current.transcript.durationMs, t)}`}
           {current?.transcript.wordCount ? ` · ${current.transcript.wordCount} words` : null}
         </p>
         <div className="mt-2 flex items-center gap-1">

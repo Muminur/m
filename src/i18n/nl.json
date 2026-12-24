@@ -87,8 +87,7 @@
     "empty": "Nog geen batchtaken.",
     "file_count_one": "{{count}} bestand",
     "file_count_other": "{{count}} bestanden",
-    "eta_seconds": "nog ~{{seconds}} s",
-    "eta_minutes": "nog ~{{minutes}} min",
+    "eta_remaining": "nog ~{{duration}}",
     "start_job": "Taak starten",
     "pause_job": "Taak pauzeren",
     "resume_job": "Taak hervatten",
@@ -296,7 +295,8 @@
     "restore": "Herstellen",
     "loading": "Laden...",
     "error": "Fout",
-    "success": "Geslaagd"
+    "success": "Geslaagd",
+    "duration_seconds": "{{seconds}} s"
   },
   "player": {
     "play": "Afspelen",

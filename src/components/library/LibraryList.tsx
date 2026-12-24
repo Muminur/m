@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Transcript, TranscriptFilter, TranscriptSort } from "@/lib/types";
 import { confirmDestructive } from "@/lib/confirmDestructive";
+import { formatDuration } from "@/lib/formatDuration";
 
 export function LibraryList() {
   const { id } = useParams<{ id: string }>();
@@ -214,6 +215,7 @@ function TranscriptRow({
   onRestore: (id: string) => Promise<void>;
   onPermanentDelete: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   const handleClick = useCallback(() => {
     if (!transcript.isDeleted) onSelect(transcript.id);
   }, [onSelect, transcript.id, transcript.isDeleted]);
@@ -250,10 +252,10 @@ function TranscriptRow({
           )}
         </div>
         <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
-          {transcript.durationMs && (
+          {transcript.durationMs != null && (
             <>
               <Clock size={11} />
-              <span>{formatDuration(transcript.durationMs)}</span>
+              <span>{formatDuration(transcript.durationMs, t)}</span>
               <span>·</span>
             </>
           )}
@@ -320,16 +322,4 @@ function TranscriptRow({
       </div>
     </li>
   );
-}
-
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.floor(ms / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  }
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
