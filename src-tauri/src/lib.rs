@@ -432,9 +432,13 @@ pub fn run() {
             tauri::RunEvent::Ready => audio::recording::recover_interrupted_recordings(app),
             // Tray quit and restarts raise both events. Quitting from the macOS
             // menu or with Cmd+Q raises only `Exit`.
-            tauri::RunEvent::ExitRequested { .. } => audio::recording::finalize_before_exit(app),
+            tauri::RunEvent::ExitRequested { .. } => {
+                audio::recording::finalize_before_exit(app);
+                import::youtube::kill_running_imports();
+            }
             tauri::RunEvent::Exit => {
                 audio::recording::finalize_before_exit(app);
+                import::youtube::kill_running_imports();
                 app.state::<logging::LogGuard>().close();
             }
             // The Dock icon was clicked. Visible windows do not matter: the

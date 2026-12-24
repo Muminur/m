@@ -2,6 +2,7 @@
 
 use crate::audio::recording::{finalize_before_exit, RecordingManager};
 use crate::error::{AppError, AudioErrorCode, NetworkErrorCode};
+use crate::import::youtube::kill_running_imports;
 use crate::logging::LogGuard;
 use crate::network::guard::NetworkGuard;
 use crate::settings::NetworkPolicy;
@@ -220,6 +221,7 @@ async fn do_install(app: &AppHandle, network: &NetworkGuard) -> Result<(), AppEr
         .updater_builder()
         .on_before_exit(move || {
             finalize_before_exit(&exiting_app);
+            kill_running_imports();
             exiting_app.cleanup_before_exit();
             // Last, so that what the steps above logged is kept: the process
             // ends without running destructors, which would lose the lines

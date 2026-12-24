@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use url::Url;
@@ -349,6 +349,9 @@ struct ProcessOutput {
     status: ExitStatus,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
+    /// Whether nothing held the output open once the process had ended.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pipes_closed: bool,
 }
 
 #[derive(Debug)]
@@ -407,9 +410,83 @@ impl PipeDrain {
     }
 }
 
+/// The yt-dlp processes that have not been finished with, so that quitting the
+/// app can end them. They would otherwise run on by themselves.
+#[derive(Default)]
+struct Running {
+    /// Set when the app quits. Nothing is started after that.
+    quitting: bool,
+    children: Vec<Arc<Mutex<Child>>>,
+}
+
+static RUNNING: Mutex<Running> = Mutex::new(Running {
+    quitting: false,
+    children: Vec::new(),
+});
+
+/// A poisoned lock still holds a usable value: every change to it is one step.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// End every running yt-dlp with everything it started, and start no other.
+/// Called while the app quits.
+pub fn kill_running_imports() {
+    quit(&RUNNING);
+}
+
+fn quit(running: &Mutex<Running>) {
+    let mut running = lock(running);
+    running.quitting = true;
+    for child in &running.children {
+        let mut child = lock(child);
+        match child.try_wait() {
+            // It has ended. On Unix what it started can still be reached.
+            Ok(Some(_)) => process_tree::kill_leftovers(&child),
+            _ => process_tree::kill_tree(&mut child),
+        }
+    }
+}
+
+/// A process that is listed in `running` until this value is dropped.
+struct Listed<'a> {
+    running: &'a Mutex<Running>,
+    child: Arc<Mutex<Child>>,
+}
+
+impl<'a> Listed<'a> {
+    /// Start `command`, unless the app is quitting. Both happen under one lock,
+    /// so quitting cannot miss a process that is just being started.
+    fn spawn(running: &'a Mutex<Running>, command: &mut Command) -> Result<Self, ProcessError> {
+        let mut list = lock(running);
+        if list.quitting {
+            return Err(ProcessError::Io(std::io::Error::other(
+                "WhisperDesk is quitting",
+            )));
+        }
+        let child = command.spawn().map_err(|error| match error.kind() {
+            ErrorKind::NotFound => ProcessError::NotFound,
+            _ => ProcessError::Io(error),
+        })?;
+        let child = Arc::new(Mutex::new(child));
+        list.children.push(Arc::clone(&child));
+        Ok(Self { running, child })
+    }
+}
+
+impl Drop for Listed<'_> {
+    fn drop(&mut self) {
+        lock(self.running)
+            .children
+            .retain(|other| !Arc::ptr_eq(other, &self.child));
+    }
+}
+
 /// Run a command to its end and collect its output. If `timeout` passes first,
-/// the process and everything it started are killed.
+/// the process and everything it started are killed. The process is listed in
+/// `running` until this returns.
 fn run_with_timeout(
+    running: &Mutex<Running>,
     command: &mut Command,
     timeout: Duration,
 ) -> Result<ProcessOutput, ProcessError> {
@@ -418,20 +495,23 @@ fn run_with_timeout(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     process_tree::prepare(command);
-    let mut child = command.spawn().map_err(|error| match error.kind() {
-        ErrorKind::NotFound => ProcessError::NotFound,
-        _ => ProcessError::Io(error),
-    })?;
-    let stdout = PipeDrain::start(child.stdout.take(), STDOUT_KEPT_BYTES);
-    let stderr = PipeDrain::start(child.stderr.take(), STDERR_KEPT_BYTES);
+    let listed = Listed::spawn(running, command)?;
+    let (stdout, stderr) = {
+        let mut child = lock(&listed.child);
+        (child.stdout.take(), child.stderr.take())
+    };
+    let stdout = PipeDrain::start(stdout, STDOUT_KEPT_BYTES);
+    let stderr = PipeDrain::start(stderr, STDERR_KEPT_BYTES);
 
     let deadline = Instant::now() + timeout;
     let status = loop {
-        match child.try_wait() {
+        // Not held while sleeping: quitting needs the child too.
+        let polled = lock(&listed.child).try_wait();
+        match polled {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL_INTERVAL),
             Ok(None) => {
-                process_tree::kill_tree(&mut child);
+                process_tree::kill_tree(&mut lock(&listed.child));
                 let grace = Instant::now() + PIPE_CLOSE_GRACE;
                 let (stdout_closed, _) = stdout.finish(grace);
                 let (stderr_closed, stderr) = stderr.finish(grace);
@@ -441,7 +521,7 @@ fn run_with_timeout(
                 });
             }
             Err(error) => {
-                process_tree::kill_tree(&mut child);
+                process_tree::kill_tree(&mut lock(&listed.child));
                 return Err(ProcessError::Io(error));
             }
         }
@@ -451,13 +531,15 @@ fn run_with_timeout(
     let grace = Instant::now() + PIPE_CLOSE_GRACE;
     let (stdout_closed, stdout) = stdout.finish(grace);
     let (stderr_closed, stderr) = stderr.finish(grace);
-    if !(stdout_closed && stderr_closed) {
-        process_tree::kill_leftovers(&child);
+    let pipes_closed = stdout_closed && stderr_closed;
+    if !pipes_closed {
+        process_tree::kill_leftovers(&lock(&listed.child));
     }
     Ok(ProcessOutput {
         status,
         stdout,
         stderr,
+        pipes_closed,
     })
 }
 
@@ -539,7 +621,7 @@ mod process_tree {
 
 /// Run a prepared yt-dlp command and return the metadata of the download.
 fn run_ytdlp(command: &mut Command, timeout: Duration) -> Result<serde_json::Value, AppError> {
-    let output = run_with_timeout(command, timeout).map_err(|error| match error {
+    let output = run_with_timeout(&RUNNING, command, timeout).map_err(|error| match error {
         ProcessError::NotFound => import_error(
             ImportErrorCode::YtDlpNotFound,
             "yt-dlp is not installed. Install it and make it available on PATH \
@@ -853,6 +935,8 @@ mod tests {
     // ── Running yt-dlp ────────────────────────────────────────────────────
 
     const STAND_IN: &str = "WHISPERDESK_TEST_STAND_IN";
+    /// Set to a file that the grandchild creates once it is running.
+    const STARTED: &str = "WHISPERDESK_TEST_STARTED";
 
     /// A stand-in for yt-dlp that exists on every platform: this test binary,
     /// running `stand_in_process` in the given mode.
@@ -883,6 +967,9 @@ mod tests {
             }
             Ok("grandchild") => {
                 let _ = writeln!(std::io::stderr(), "grandchild is running");
+                if let Some(started) = std::env::var_os(STARTED) {
+                    let _ = std::fs::write(started, b"");
+                }
                 std::thread::sleep(Duration::from_secs(30));
             }
             Ok("noisy") => {
@@ -936,7 +1023,7 @@ mod tests {
     #[test]
     fn timeout_kills_the_whole_process_tree() {
         // Long enough for both processes to have started on a slow machine.
-        match run_with_timeout(&mut stand_in("tree"), Duration::from_secs(4)) {
+        match run_with_timeout(&RUNNING, &mut stand_in("tree"), Duration::from_secs(4)) {
             Err(ProcessError::TimedOut {
                 pipes_closed,
                 stderr,
@@ -950,6 +1037,38 @@ mod tests {
             }
             other => panic!("expected a timeout, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn quitting_kills_the_running_import_and_starts_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = dir.path().join("started");
+        // A list of its own: the other tests' processes must not be killed.
+        let running = Arc::new(Mutex::new(Running::default()));
+        let run = std::thread::spawn({
+            let running = Arc::clone(&running);
+            let mut command = stand_in("tree");
+            command.env(STARTED, &started);
+            move || run_with_timeout(&running, &mut command, Duration::from_secs(60))
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !started.exists() {
+            assert!(Instant::now() < deadline, "the stand-in never started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let quit_at = Instant::now();
+        quit(&running);
+        let output = run.join().unwrap().expect("the run did not end in time");
+
+        let elapsed = quit_at.elapsed();
+        assert!(elapsed < Duration::from_secs(20), "took {elapsed:?}");
+        assert!(!output.status.success(), "the process was not killed");
+        assert!(output.pipes_closed, "a process of the tree survived");
+        assert!(lock(&running).children.is_empty(), "still listed");
+
+        let late = run_with_timeout(&running, &mut stand_in("hang"), Duration::from_secs(60));
+        assert!(matches!(late, Err(ProcessError::Io(_))), "{late:?}");
     }
 
     #[test]
