@@ -8,7 +8,7 @@ import { useTranscriptStore } from "@/stores/transcriptStore";
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   /** Set by the mocked player, which reports its position as the real one does. */
-  player: { onTimeUpdate: (_timeMs: number) => {} },
+  player: { onTimeUpdate: (() => {}) as (timeMs: number) => void },
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("sonner", () => ({
