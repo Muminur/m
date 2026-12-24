@@ -935,7 +935,8 @@ mod tests {
 
     #[test]
     fn timeout_kills_the_whole_process_tree() {
-        match run_with_timeout(&mut stand_in("tree"), Duration::from_secs(2)) {
+        // Long enough for both processes to have started on a slow machine.
+        match run_with_timeout(&mut stand_in("tree"), Duration::from_secs(4)) {
             Err(ProcessError::TimedOut {
                 pipes_closed,
                 stderr,
