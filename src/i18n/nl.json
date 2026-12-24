@@ -229,7 +229,9 @@
     "open_transcribe": "Naar transcriberen",
     "youtube_failed": "YouTube-import mislukt: {{error}}",
     "cancelling": "Annuleren…",
-    "stalled": "De transcriptie meldt al {{minutes}} minuten geen voortgang. Mogelijk loopt ze nog."
+    "stalled": "De transcriptie meldt al {{minutes}} minuten geen voortgang. Mogelijk loopt ze nog.",
+    "queued": "Er is al een andere transcriptie bezig. Deze staat in de wachtrij en begint zodra die klaar is.",
+    "retry": "Opnieuw proberen"
   },
   "export": {
     "title": "Exporteren",

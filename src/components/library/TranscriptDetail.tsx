@@ -5,8 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { useTranscriptStore } from "@/stores/transcriptStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
+import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
 import { useTranslation } from "react-i18next";
-import { FileText, Loader2 } from "lucide-react";
+import { Clock, FileText, Loader2 } from "lucide-react";
 import type { Segment } from "@/lib/types";
 import { PerformanceBar } from "@/components/transcription/PerformanceBar";
 import { FindReplace, type FindMatch } from "@/components/editor/FindReplace";
@@ -44,6 +45,10 @@ export function TranscriptDetail() {
   // Hooks — the early returns below render different hook-counts on different
   // ids/loading states, and a Zustand selector hook must run on every render.
   const pendingModel = useTranscribingStore((s) => (id ? s.pending[id] : undefined));
+  // A recording waiting for another job to finish is queued, not transcribing.
+  const isQueued = useTranscriptionJobStore(
+    (s) => (id ? s.jobsByTranscript[id]?.status : undefined) === "queued"
+  );
 
   // Real-time segments streamed via events before the full transcript loads
   const [streamingSegments, setStreamingSegments] = useState<Segment[]>([]);
@@ -375,6 +380,16 @@ export function TranscriptDetail() {
             {t("transcription.starting_with_model", "Transcribing with {{model}}…", {
               model: pendingModel,
             })}
+          </p>
+        </div>
+      ) : isQueued && displaySegments.length === 0 ? (
+        <div className="flex flex-col items-center justify-center flex-1 gap-3 px-6 text-center text-muted-foreground">
+          <Clock size={28} />
+          <p className="text-sm">
+            {t(
+              "transcription_jobs.queued",
+              "Another transcription is running. This one is queued and will start when it finishes."
+            )}
           </p>
         </div>
       ) : isTranscribing && streamingSegments.length > 0 ? (

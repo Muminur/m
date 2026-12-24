@@ -210,7 +210,7 @@ describe("recording auto-transcription", () => {
       if (command === "transcribe_file") {
         return Promise.reject({
           kind: "transcription_error",
-          detail: { message: "A transcription job is already running" },
+          detail: { message: "Model 'small.en' is not downloaded" },
         });
       }
       return Promise.reject(new Error(`Unexpected command: ${command}`));
@@ -221,8 +221,8 @@ describe("recording auto-transcription", () => {
     expect(mocks.finish).toHaveBeenCalledOnce();
     expect(mocks.finish).toHaveBeenCalledWith("transcript-1");
     expect(mocks.toastError).toHaveBeenCalledWith(
-      "Transcription failed: A transcription job is already running",
-      { duration: 10000 }
+      "Transcription failed: Model 'small.en' is not downloaded",
+      { duration: 10000, action: expect.objectContaining({ label: "Retry" }) }
     );
     for (const unlisten of mocks.unlisteners.values()) {
       expect(unlisten).toHaveBeenCalledOnce();
@@ -267,7 +267,7 @@ describe("recording auto-transcription", () => {
     expect(mocks.finish).toHaveBeenCalledWith("transcript-1");
     expect(mocks.toastError).toHaveBeenCalledWith(
       "Transcription failed: event system unavailable",
-      { duration: 10000 }
+      { duration: 10000, action: expect.objectContaining({ label: "Retry" }) }
     );
   });
 });

@@ -6,6 +6,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import type { AppSettings, WhisperModel } from "./types";
 import { formatError } from "./formatError";
 import { isTranscriptionBusyError } from "./transcriptionErrors";
+import { busyRetryDelayMs, hasWaitingTranscriptions } from "./autoTranscribe";
 import i18n from "@/i18n";
 
 interface WatchFileDetectedEvent {
@@ -60,7 +61,6 @@ type EarlyTerminal =
   | { kind: "cancelled"; payload: TranscriptionErrorEvent };
 
 const SUPPORTED_EXTENSIONS = new Set(["mp3", "wav", "flac", "ogg", "oga", "m4a"]);
-const BUSY_RETRY_MS = 1_000;
 
 let consumers = 0;
 let setupPromise: Promise<void> | null = null;
@@ -70,6 +70,8 @@ let queuedPaths = new Set<string>();
 let activeJob: ActiveWatchJob | null = null;
 let processing = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+/** Busy starts in a row, for the backoff. */
+let busyAttempts = 0;
 let earlyTerminals = new Map<string, EarlyTerminal>();
 
 /**
@@ -136,6 +138,7 @@ function teardown() {
   earlyTerminals = new Map<string, EarlyTerminal>();
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
+  busyAttempts = 0;
 }
 
 function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
@@ -158,8 +161,21 @@ function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
   void processNext();
 }
 
+/** Try the next file again later; a job ending brings it forward. */
+function retryLater() {
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void processNext();
+  }, busyRetryDelayMs(busyAttempts++));
+}
+
 async function processNext(): Promise<void> {
   if (consumers === 0 || processing || activeJob || retryTimer || queue.length === 0) return;
+  // Recordings waiting for the slot go first.
+  if (hasWaitingTranscriptions()) {
+    retryLater();
+    return;
+  }
 
   const file = queue[0];
   processing = true;
@@ -206,6 +222,11 @@ async function processNext(): Promise<void> {
     }
 
     const language = normalizeLanguage(folder.language);
+    // A recording may have stopped while the settings and models were read.
+    if (hasWaitingTranscriptions()) {
+      retryLater();
+      return;
+    }
     const result = await invoke<StartTranscriptionResult>("transcribe_file", {
       audioPath: file.filePath,
       modelId: model.id,
@@ -213,6 +234,7 @@ async function processNext(): Promise<void> {
       existingTranscriptId: null,
     });
 
+    busyAttempts = 0;
     queue.shift();
     activeJob = {
       jobId: result.jobId,
@@ -239,10 +261,7 @@ async function processNext(): Promise<void> {
   } catch (error) {
     const message = formatError(error);
     if (isTranscriptionBusyError(error)) {
-      retryTimer = setTimeout(() => {
-        retryTimer = null;
-        void processNext();
-      }, BUSY_RETRY_MS);
+      retryLater();
       return;
     }
 
@@ -272,6 +291,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
     if (processing) earlyTerminals.set(jobId, terminal);
     if (retryTimer) {
       clearTimeout(retryTimer);
+      busyAttempts = 0;
       retryTimer = setTimeout(() => {
         retryTimer = null;
         void processNext();

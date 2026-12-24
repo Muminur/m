@@ -229,7 +229,9 @@
     "open_transcribe": "Zur Transkription",
     "youtube_failed": "YouTube-Import fehlgeschlagen: {{error}}",
     "cancelling": "Wird abgebrochen…",
-    "stalled": "Die Transkription meldet seit {{minutes}} Minuten keinen Fortschritt. Möglicherweise läuft sie noch."
+    "stalled": "Die Transkription meldet seit {{minutes}} Minuten keinen Fortschritt. Möglicherweise läuft sie noch.",
+    "queued": "Es läuft bereits eine andere Transkription. Diese steht in der Warteschlange und beginnt, sobald die laufende abgeschlossen ist.",
+    "retry": "Erneut versuchen"
   },
   "export": {
     "title": "Exportieren",

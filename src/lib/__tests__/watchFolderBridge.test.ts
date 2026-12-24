@@ -8,7 +8,9 @@ const toastInfo = vi.fn();
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
 const loadSettings = vi.fn();
-const listenerMap = new Map<string, (event: { payload: unknown }) => void>();
+type Handler = (event: { payload: unknown }) => void;
+/** Every native listener, per event, oldest first. */
+const listenerMap = new Map<string, Handler[]>();
 const unlistenMocks: ReturnType<typeof vi.fn>[] = [];
 
 let settings: AppSettings | null;
@@ -67,7 +69,7 @@ function defaultSettings(): AppSettings {
 }
 
 async function emit(event: string, payload: unknown) {
-  listenerMap.get(event)?.({ payload });
+  [...(listenerMap.get(event) ?? [])].forEach((handler) => handler({ payload }));
   await Promise.resolve();
 }
 
@@ -81,14 +83,15 @@ describe("watchFolderBridge", () => {
     settings = defaultSettings();
     settingsError = null;
 
-    listenMock.mockImplementation(
-      (event: string, callback: (event: { payload: unknown }) => void) => {
-        listenerMap.set(event, callback);
-        const unlisten = vi.fn();
-        unlistenMocks.push(unlisten);
-        return Promise.resolve(unlisten);
-      }
-    );
+    listenMock.mockImplementation((event: string, callback: Handler) => {
+      listenerMap.set(event, [...(listenerMap.get(event) ?? []), callback]);
+      const unlisten = vi.fn(() => {
+        const rest = (listenerMap.get(event) ?? []).filter((handler) => handler !== callback);
+        listenerMap.set(event, rest);
+      });
+      unlistenMocks.push(unlisten);
+      return Promise.resolve(unlisten);
+    });
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_models") return Promise.resolve([baseModel, smallModel]);
       if (command === "transcribe_file") {
@@ -286,6 +289,103 @@ describe("watchFolderBridge", () => {
       );
     });
     expect(invokeMock.mock.calls.some(([command]) => command === "transcribe_file")).toBe(false);
+    dispose();
+  });
+
+  it("recording_is_not_starved_by_watch_queue", async () => {
+    vi.useFakeTimers();
+    // One transcription slot, as in the backend.
+    let slot: string | null = null;
+    let jobCount = 0;
+    const accepted: string[] = [];
+    invokeMock.mockImplementation((command: string, args?: Record<string, string>) => {
+      if (command === "list_models") return Promise.resolve([baseModel, smallModel]);
+      if (command !== "transcribe_file") return Promise.resolve(undefined);
+      if (slot) {
+        return Promise.reject({
+          kind: "TranscriptionError",
+          detail: { message: "A transcription job is already running" },
+        });
+      }
+      slot = `job-${++jobCount}`;
+      accepted.push(args?.audioPath ?? "");
+      return Promise.resolve({ jobId: slot, transcriptId: args?.existingTranscriptId ?? slot });
+    });
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+    /** End a job; each listener handles the event in turn, the watch bridge's first. */
+    async function finish(jobId: string, transcriptId: string) {
+      slot = null;
+      for (const handler of [...(listenerMap.get("transcription:complete") ?? [])]) {
+        handler({ payload: { jobId, transcriptId } });
+        await settle();
+      }
+    }
+    const detected = (name: string) => ({
+      folderPath: "/watched",
+      filePath: `/watched/${name}`,
+      fileName: name,
+      status: "detected",
+    });
+
+    const { initWatchFolderBridge } = await import("../watchFolderBridge");
+    const { startTranscriptionInBackground } = await import("../autoTranscribe");
+    const dispose = await initWatchFolderBridge();
+    await emit("watch:file-detected", detected("one.wav"));
+    await emit("watch:file-detected", detected("two.wav"));
+    await settle();
+
+    // A recording stops while the first watch file is being transcribed.
+    await startTranscriptionInBackground("/rec/talk.wav", "rec-1");
+    await finish("job-1", "job-1");
+
+    expect(accepted).toEqual(["/watched/one.wav", "/rec/talk.wav"]);
+
+    await finish("job-2", "rec-1");
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(accepted).toEqual(["/watched/one.wav", "/rec/talk.wav", "/watched/two.wav"]);
+    dispose();
+  });
+
+  it("backs off while another job holds the slot and resumes when that job ends", async () => {
+    vi.useFakeTimers();
+    let busy = true;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_models") return Promise.resolve([baseModel, smallModel]);
+      if (command !== "transcribe_file") return Promise.resolve(undefined);
+      return busy
+        ? Promise.reject("A transcription job is already running")
+        : Promise.resolve({ jobId: "job-1", transcriptId: "transcript-1" });
+    });
+    const attempts = () =>
+      invokeMock.mock.calls.filter(([command]) => command === "transcribe_file").length;
+    const { initWatchFolderBridge } = await import("../watchFolderBridge");
+    const dispose = await initWatchFolderBridge();
+
+    await emit("watch:file-detected", {
+      folderPath: "/watched",
+      filePath: "/watched/one.wav",
+      fileName: "one.wav",
+      status: "detected",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts()).toBe(1);
+    for (const seconds of [1, 2, 4, 8, 16, 30, 30]) {
+      const before = attempts();
+      await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+      expect(attempts()).toBe(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(attempts()).toBe(before + 1);
+    }
+
+    busy = false;
+    await emit("transcription:complete", { jobId: "other-job", transcriptId: "other" });
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(toastInfo).toHaveBeenCalledWith(
+      expect.stringContaining("Transcribing one.wav"),
+      expect.any(Object)
+    );
     dispose();
   });
 });

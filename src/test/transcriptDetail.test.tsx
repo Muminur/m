@@ -3,6 +3,8 @@ import { render, screen, act, fireEvent, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TranscriptDetail } from "@/components/library/TranscriptDetail";
 import { useTranscriptStore } from "@/stores/transcriptStore";
+import { useTranscribingStore } from "@/stores/transcribingStore";
+import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
 
 const mockInvoke = vi.fn();
 const { mockWaveformSeek, mockListen, mockToastError } = vi.hoisted(() => ({
@@ -159,6 +161,8 @@ describe("TranscriptDetail", () => {
       isLoading: false,
       error: null,
     });
+    useTranscribingStore.setState({ pending: {} });
+    useTranscriptionJobStore.setState({ jobsByTranscript: {} });
   });
 
   it("shows empty state when no ID is provided", async () => {
@@ -337,6 +341,33 @@ describe("TranscriptDetail", () => {
       const updateCalls = mockInvoke.mock.calls.filter(([command]) => command === "update_segment");
       expect(updateCalls).toEqual([["update_segment", { segmentId: "s1", text: "Hello planet" }]]);
     });
+  });
+
+  it("shows a queued recording as queued until its transcription starts", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "get_transcript") return Promise.resolve({ ...MOCK_DETAIL, segments: [] });
+      return Promise.resolve();
+    });
+    useTranscriptionJobStore.setState({
+      jobsByTranscript: { t1: { jobId: null, status: "queued", progress: 0 } },
+    });
+
+    await act(async () => {
+      renderWithRoute("/library/t1");
+    });
+
+    expect(screen.getByText(/This one is queued/)).toBeInTheDocument();
+    expect(screen.queryByText(/Transcribing with/)).not.toBeInTheDocument();
+
+    act(() => {
+      useTranscriptionJobStore
+        .getState()
+        .setTranscriptJob("t1", { jobId: "job-1", status: "running", progress: 0 });
+      useTranscribingStore.getState().start("t1", "Small");
+    });
+
+    expect(screen.getByText(/Transcribing with/)).toBeInTheDocument();
+    expect(screen.queryByText(/This one is queued/)).not.toBeInTheDocument();
   });
 
   it("only handles scoped transcription errors for the open transcript", async () => {
