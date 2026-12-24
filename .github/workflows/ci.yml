@@ -52,9 +52,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          # "checks" keeps these apart from the build job's release-profile caches
+          # ("cargo-build"): neither prefix matches the other job's keys.
+          key: ${{ runner.os }}-cargo-checks-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-checks-
 
       - name: Check formatting
         working-directory: src-tauri
@@ -140,6 +142,13 @@ jobs:
     name: Build macOS App
     runs-on: macos-latest
     needs: [rust-checks, frontend-checks]
+    # Pull requests and pushes to master or develop only: macOS runners are scarce.
+    # A called workflow sees its caller's event, so a release (a tag push) matches
+    # neither case; its own matrix builds. The needs must still have succeeded.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop'))
     # A release build with LTO; a cold cache compiles the native libraries again.
     timeout-minutes: 120
     steps:
@@ -180,12 +189,14 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "13.0"
 
-  # Disabled: E2E requires a compiled Tauri binary. Re-enable when CI produces a runnable app bundle.
-  e2e:
-    name: E2E Tests
-    runs-on: macos-latest
-    needs: [build]
-    if: false
+  # The specs drive the Vite dev server in a browser, with the Tauri backend stood
+  # in for, so they need no app build.
+  playwright:
+    name: Playwright E2E
+    # Not ubuntu-latest, which is Ubuntu 26.04: the locked Playwright (1.59.1) has
+    # no browser build for it. Change this together with a Playwright upgrade.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -198,8 +209,48 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
 
+      # PW_CHANNEL stays unset, so the specs run in Playwright's own Chromium.
       - name: Run E2E tests
-        run: npx playwright test e2e/specs/m1-foundation.spec.ts
+        run: npx playwright test
+        # Below the job's limit, so that a hung run still reaches the upload.
+        timeout-minutes: 12
+
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          # Artifact names must be unique in a run, also across re-runs.
+          name: playwright-report-${{ github.run_attempt }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  updater-worker:
+    name: Updater Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: workers/updater/package-lock.json
+
+      - name: Install dependencies
+        working-directory: workers/updater
+        run: npm ci
+
+      - name: Type check
+        working-directory: workers/updater
+        run: npm run typecheck
+
+      - name: Run unit tests
+        working-directory: workers/updater
+        run: npm test
