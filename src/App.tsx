@@ -7,7 +7,7 @@ import { RecordingPanel } from "./components/recording/RecordingPanel";
 import { Toaster } from "sonner";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useUpdateStore } from "./stores/updateStore";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { initTrayBridge } from "./lib/trayBridge";
 import { initAutoTranslate } from "./lib/autoTranslate";
@@ -150,18 +150,29 @@ function AppInner() {
     }
   }, [hasLoadedSettings, persistedLanguage]);
 
-  // Mount tray bridge once. The navigate function is re-captured on every
-  // render (initTrayBridge updates its internal ref even on guarded calls),
-  // so React Router context stays fresh inside the tray event listeners.
+  // useNavigate returns a new function on every pathname change. The tray
+  // listeners are registered once and call whichever one is current.
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  }, [navigate]);
+
+  // Mount the tray bridge once. It is not reference-counted, so a mount that
+  // ends before setup resolves (React Strict Mode) must not dispose it: the
+  // next mount relies on the same listeners.
   useEffect(() => {
     let unmount: (() => void) | null = null;
-    initTrayBridge(navigate).then((u) => {
-      unmount = u;
-    });
+    initTrayBridge((path) => navigateRef.current(path))
+      .then((u) => {
+        unmount = u;
+      })
+      .catch((error) => {
+        console.error("[tray] listener setup failed:", error);
+      });
     return () => {
       unmount?.();
     };
-  }, [navigate]);
+  }, []);
 
   // The recorder can start from the floating webview or tray while this route
   // is not mounted. Keep the main store hydrated from authoritative backend

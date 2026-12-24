@@ -68,19 +68,28 @@ function emit(event: string, payload: unknown) {
   listeners.get(event)?.forEach((handler) => handler({ payload }));
 }
 
-/** Render a fresh App (bridges keep module state) and let its listeners register. */
-async function renderApp(path = "/library") {
+function register(event: string, handler: Handler) {
+  const handlers = listeners.get(event) ?? new Set<Handler>();
+  listeners.set(event, handlers.add(handler));
+  return Promise.resolve(() => void handlers.delete(handler));
+}
+
+/**
+ * Render a fresh App (bridges keep module state) and let its listeners
+ * register. StrictMode mounts effects twice; a production build does not.
+ */
+async function renderApp(path = "/library", { strict = true } = {}) {
   vi.resetModules();
   const { default: App } = await import("@/App");
-  render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-        <RouterProbe />
-      </MemoryRouter>
-    </StrictMode>
+  const app = (
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+      <RouterProbe />
+    </MemoryRouter>
   );
+  const view = render(strict ? <StrictMode>{app}</StrictMode> : app);
   await act(async () => {});
+  return view;
 }
 
 async function goTo(path: string) {
@@ -92,16 +101,11 @@ async function goTo(path: string) {
 describe("App shell", () => {
   beforeEach(() => {
     listeners.clear();
-    listenMock.mockReset().mockImplementation((event: string, handler: Handler) => {
-      const handlers = listeners.get(event) ?? new Set<Handler>();
-      listeners.set(event, handlers.add(handler));
-      return Promise.resolve(() => void handlers.delete(handler));
+    listenMock.mockReset().mockImplementation(register);
+    invokeMock.mockReset().mockImplementation((command: string) => {
+      if (command === "list_transcripts") return Promise.resolve({ items: [], total: 0 });
+      return Promise.resolve(command === "list_models" ? [] : 0);
     });
-    invokeMock
-      .mockReset()
-      .mockImplementation((command: string) =>
-        Promise.resolve(command === "list_transcripts" ? { items: [], total: 0 } : 0)
-      );
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
@@ -139,6 +143,48 @@ describe("App shell", () => {
     await goTo("/transcribe");
     expect(screen.getByText("Drop zone")).toBeInTheDocument();
     expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+    consoleError.mockRestore();
+  });
+
+  it("registers the tray bridge once and keeps it across route changes", async () => {
+    for (const strict of [false, true]) {
+      listeners.clear();
+      listenMock.mockClear();
+      const view = await renderApp("/library", { strict });
+
+      await goTo("/recording");
+      await goTo("/transcribe");
+
+      const registrations = listenMock.mock.calls.filter(
+        ([event]) => event === "tray://record/stopped"
+      );
+      expect(registrations).toHaveLength(1);
+      expect(listeners.get("tray://record/stopped")?.size).toBe(1);
+
+      // The listener registered at startup still navigates with the live router.
+      await act(async () => {
+        emit("tray://record/stopped", {
+          audioPath: "/rec.wav",
+          transcriptId: "tx-1",
+          recordingId: "rec-1",
+        });
+      });
+      expect(screen.getByText("Transcript tx-1")).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("logs a tray listener that could not be registered", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    listenMock.mockImplementation((event: string, handler: Handler) =>
+      event === "tray://record/pause"
+        ? Promise.reject(new Error("ipc down"))
+        : register(event, handler)
+    );
+
+    await renderApp();
+
+    expect(consoleError).toHaveBeenCalledWith("[tray] listener setup failed:", expect.any(Error));
     consoleError.mockRestore();
   });
 });
