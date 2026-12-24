@@ -74,9 +74,7 @@ describe("libraryStore", () => {
 
   describe("search", () => {
     it("sets searchQuery and fetches results", async () => {
-      const results = [
-        { transcriptId: "1", title: "Test", excerpt: "hello", matchCount: 1 },
-      ];
+      const results = [{ transcriptId: "1", title: "Test", excerpt: "hello", matchCount: 1 }];
       mockInvoke.mockResolvedValue(results);
 
       await useLibraryStore.getState().search("hello");

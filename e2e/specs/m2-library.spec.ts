@@ -25,19 +25,28 @@ test.describe("M2 Library", () => {
 
   test("sidebar navigates to recording route", async ({ page }) => {
     await page.goto("/library");
-    await page.locator("nav").getByText(/recording/i).click();
+    await page
+      .locator("nav")
+      .getByText(/recording/i)
+      .click();
     await expect(page).toHaveURL(/\/recording/);
   });
 
   test("sidebar navigates to models route", async ({ page }) => {
     await page.goto("/library");
-    await page.locator("nav").getByText(/models/i).click();
+    await page
+      .locator("nav")
+      .getByText(/models/i)
+      .click();
     await expect(page).toHaveURL(/\/models/);
   });
 
   test("sidebar navigates to settings route", async ({ page }) => {
     await page.goto("/library");
-    await page.locator("nav").getByText(/settings/i).click();
+    await page
+      .locator("nav")
+      .getByText(/settings/i)
+      .click();
     await expect(page).toHaveURL(/\/settings/);
   });
 });

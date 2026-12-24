@@ -16,18 +16,17 @@ export function UpdateSettings() {
         </p>
       )}
 
-      {error && (
-        <p className="text-sm text-destructive mb-3">{error}</p>
-      )}
+      {error && <p className="text-sm text-destructive mb-3">{error}</p>}
 
       {update ? (
         <div className="rounded-md border border-border p-3 mb-3 bg-accent/50">
           <p className="text-sm font-medium mb-1">
-            {t("update.available", { version: update.version, defaultValue: `Update available: ${update.version}` })}
+            {t("update.available", {
+              version: update.version,
+              defaultValue: `Update available: ${update.version}`,
+            })}
           </p>
-          {update.body && (
-            <p className="text-xs text-muted-foreground mb-2">{update.body}</p>
-          )}
+          {update.body && <p className="text-xs text-muted-foreground mb-2">{update.body}</p>}
           <button
             onClick={installUpdate}
             disabled={installing}
@@ -51,9 +50,7 @@ export function UpdateSettings() {
         disabled={checking}
         className="px-3 py-1.5 text-sm rounded-md border border-border hover:bg-accent disabled:opacity-50 transition-colors"
       >
-        {checking
-          ? t("update.checking", "Checking...")
-          : t("update.check", "Check for Updates")}
+        {checking ? t("update.checking", "Checking...") : t("update.check", "Check for Updates")}
       </button>
     </div>
   );

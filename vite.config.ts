@@ -30,10 +30,7 @@ export default defineConfig(async () => ({
   },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
-    target:
-      process.env.TAURI_ENV_PLATFORM == "windows"
-        ? "chrome105"
-        : "safari13",
+    target: process.env.TAURI_ENV_PLATFORM == "windows" ? "chrome105" : "safari13",
     minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
@@ -43,12 +40,7 @@ export default defineConfig(async () => ({
     setupFiles: [path.resolve(__dirname, "./src/test/setup.ts")],
     // Only discover tests in the real source tree. Nested git worktrees can
     // contain stale copies of these test files and must not be discovered.
-    exclude: [
-      "**/node_modules/**",
-      "**/dist/**",
-      "**/worktrees/**",
-      "**/e2e/**",
-    ],
+    exclude: ["**/node_modules/**", "**/dist/**", "**/worktrees/**", "**/e2e/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],

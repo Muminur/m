@@ -27,8 +27,8 @@ export function DefaultModelSettings() {
       <div>
         <h3 className="text-sm font-medium">Default Transcription Model</h3>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Used automatically when you record + Stop and Transcribe from the tray,
-          and for watch-folder jobs.
+          Used automatically when you record + Stop and Transcribe from the tray, and for
+          watch-folder jobs.
         </p>
       </div>
 
@@ -39,8 +39,8 @@ export function DefaultModelSettings() {
             <Link to="/models" className="text-primary underline">
               Open Models →
             </Link>{" "}
-            to download one. We recommend <span className="font-mono">base.en</span>{" "}
-            or <span className="font-mono">small.en</span> for English-only audio.
+            to download one. We recommend <span className="font-mono">base.en</span> or{" "}
+            <span className="font-mono">small.en</span> for English-only audio.
           </p>
         </div>
       ) : (

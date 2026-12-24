@@ -7,9 +7,7 @@ test.describe("M3 Transcription", () => {
 
   test("DropZone renders with upload prompt", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Transcribe" })).toBeVisible();
-    await expect(
-      page.getByText(/Drop an audio file or click to select/)
-    ).toBeVisible();
+    await expect(page.getByText(/Drop an audio file or click to select/)).toBeVisible();
   });
 
   test("DropZone shows accepted file formats", async ({ page }) => {
@@ -18,9 +16,7 @@ test.describe("M3 Transcription", () => {
 
   test("YouTube import section is present", async ({ page }) => {
     await expect(page.getByText(/Import from YouTube/)).toBeVisible();
-    await expect(
-      page.getByPlaceholder(/youtube\.com/)
-    ).toBeVisible();
+    await expect(page.getByPlaceholder(/youtube\.com/)).toBeVisible();
   });
 
   test("Transcribe button is present and disabled without file", async ({ page }) => {

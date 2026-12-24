@@ -7,9 +7,7 @@ test.describe("M4 Recording", () => {
 
   test("recording panel renders with heading", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Recording" })).toBeVisible();
-    await expect(
-      page.getByText(/Capture audio from microphone or system audio/)
-    ).toBeVisible();
+    await expect(page.getByText(/Capture audio from microphone or system audio/)).toBeVisible();
   });
 
   test("audio source selector buttons are visible", async ({ page }) => {

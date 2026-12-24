@@ -50,7 +50,8 @@ export const useTranslationStore = create<TranslationState>((set) => ({
         const progress = modelState.downloadProgress[NLLB_MODEL_ID];
         if (progress) {
           set({
-            error: "Translation model download is already in progress. Open Settings → Translation to track it.",
+            error:
+              "Translation model download is already in progress. Open Settings → Translation to track it.",
             isTranslating: false,
           });
           return;

@@ -7,12 +7,7 @@ import type { CaptionSegment } from "@/lib/captionTypes";
 
 /** Floating caption overlay window for real-time transcription display */
 export function CaptionOverlay() {
-  const {
-    segments,
-    config,
-    updateConfig,
-    addSegment,
-  } = useCaptionStore();
+  const { segments, config, updateConfig, addSegment } = useCaptionStore();
   const [showSettings, setShowSettings] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -47,9 +42,7 @@ export function CaptionOverlay() {
 
   const handleMinimize = async () => {
     try {
-      const { getCurrentWebviewWindow } = await import(
-        "@tauri-apps/api/webviewWindow"
-      );
+      const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
       const win = getCurrentWebviewWindow();
       await win.minimize();
     } catch {
@@ -145,9 +138,7 @@ export function CaptionOverlay() {
         }}
       >
         {displayLines.length === 0 ? (
-          <p className="text-center opacity-50 text-sm italic">
-            Waiting for captions...
-          </p>
+          <p className="text-center opacity-50 text-sm italic">Waiting for captions...</p>
         ) : (
           displayLines.map((seg, i) => (
             <p
@@ -162,12 +153,7 @@ export function CaptionOverlay() {
       </div>
 
       {/* Settings panel */}
-      {showSettings && (
-        <CaptionSettingsPanel
-          config={config}
-          onUpdate={updateConfig}
-        />
-      )}
+      {showSettings && <CaptionSettingsPanel config={config} onUpdate={updateConfig} />}
     </div>
   );
 }
@@ -200,14 +186,10 @@ function CaptionSettingsPanel({
             min={12}
             max={48}
             value={config.fontSize}
-            onChange={(e) =>
-              onUpdate({ fontSize: clampFontSize(Number(e.target.value)) })
-            }
+            onChange={(e) => onUpdate({ fontSize: clampFontSize(Number(e.target.value)) })}
             className="w-24 accent-blue-500"
           />
-          <span className="text-xs font-mono w-8 text-right">
-            {config.fontSize}px
-          </span>
+          <span className="text-xs font-mono w-8 text-right">{config.fontSize}px</span>
         </div>
       </div>
 
@@ -220,9 +202,7 @@ function CaptionSettingsPanel({
             min={30}
             max={100}
             value={Math.round(config.opacity * 100)}
-            onChange={(e) =>
-              onUpdate({ opacity: clampOpacity(Number(e.target.value) / 100) })
-            }
+            onChange={(e) => onUpdate({ opacity: clampOpacity(Number(e.target.value) / 100) })}
             className="w-24 accent-blue-500"
           />
           <span className="text-xs font-mono w-8 text-right">

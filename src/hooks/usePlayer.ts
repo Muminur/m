@@ -9,7 +9,10 @@ export interface PlayerState {
   playbackRate: number;
 }
 
-export function usePlayer(containerRef: React.RefObject<HTMLDivElement | null>, audioUrl: string | undefined) {
+export function usePlayer(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  audioUrl: string | undefined
+) {
   const wsRef = useRef<WaveSurfer | null>(null);
   const [state, setState] = useState<PlayerState>({
     isPlaying: false,

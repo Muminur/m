@@ -45,7 +45,7 @@ export function FloatingRecorder() {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Stable per-bar phase offsets so the equalizer looks organic, not uniform.
   const phasesRef = useRef<number[]>(
-    Array.from({ length: BAR_COUNT }, (_, i) => (i / BAR_COUNT) * Math.PI * 2),
+    Array.from({ length: BAR_COUNT }, (_, i) => (i / BAR_COUNT) * Math.PI * 2)
   );
 
   // Diagnostic beacon: confirm the float webview actually mounted and rendered
@@ -124,9 +124,7 @@ export function FloatingRecorder() {
 
   return (
     // Root fills the transparent window; the pill floats centered within it.
-    <div
-      className="flex h-screen w-screen items-center justify-center bg-transparent select-none"
-    >
+    <div className="flex h-screen w-screen items-center justify-center bg-transparent select-none">
       <div
         // The whole pill is draggable to reposition the HUD…
         data-tauri-drag-region

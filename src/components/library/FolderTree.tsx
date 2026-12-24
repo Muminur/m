@@ -46,23 +46,30 @@ export function FolderTree({ selectedFolderId, onSelectFolder }: FolderTreeProps
     loadFolders();
   }, [newName, loadFolders]);
 
-  const handleRename = useCallback(async (id: string) => {
-    if (!editName.trim()) return;
-    await invoke("rename_folder", { id, name: editName.trim() });
-    setEditingId(null);
-    loadFolders();
-  }, [editName, loadFolders]);
+  const handleRename = useCallback(
+    async (id: string) => {
+      if (!editName.trim()) return;
+      await invoke("rename_folder", { id, name: editName.trim() });
+      setEditingId(null);
+      loadFolders();
+    },
+    [editName, loadFolders]
+  );
 
-  const handleDelete = useCallback(async (id: string) => {
-    await invoke("delete_folder", { id });
-    if (selectedFolderId === id) onSelectFolder(undefined);
-    loadFolders();
-  }, [selectedFolderId, onSelectFolder, loadFolders]);
+  const handleDelete = useCallback(
+    async (id: string) => {
+      await invoke("delete_folder", { id });
+      if (selectedFolderId === id) onSelectFolder(undefined);
+      loadFolders();
+    },
+    [selectedFolderId, onSelectFolder, loadFolders]
+  );
 
   const toggleExpand = useCallback((id: string) => {
     setExpandedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }, []);
@@ -75,7 +82,11 @@ export function FolderTree({ selectedFolderId, onSelectFolder }: FolderTreeProps
         <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
           {t("library.folders", "Folders")}
         </span>
-        <button onClick={() => setIsCreating(true)} className="p-0.5 rounded hover:bg-accent" title="New folder">
+        <button
+          onClick={() => setIsCreating(true)}
+          className="p-0.5 rounded hover:bg-accent"
+          title="New folder"
+        >
           <FolderPlus size={14} />
         </button>
       </div>
@@ -114,10 +125,19 @@ export function FolderTree({ selectedFolderId, onSelectFolder }: FolderTreeProps
               </span>
             )}
             <div className="hidden group-hover:flex items-center gap-0.5">
-              <button onClick={() => { setEditingId(folder.id); setEditName(folder.name); }} className="p-0.5 rounded hover:bg-accent">
+              <button
+                onClick={() => {
+                  setEditingId(folder.id);
+                  setEditName(folder.name);
+                }}
+                className="p-0.5 rounded hover:bg-accent"
+              >
                 <Pencil size={11} />
               </button>
-              <button onClick={() => handleDelete(folder.id)} className="p-0.5 rounded hover:bg-destructive/10 text-destructive">
+              <button
+                onClick={() => handleDelete(folder.id)}
+                className="p-0.5 rounded hover:bg-destructive/10 text-destructive"
+              >
                 <Trash2 size={11} />
               </button>
             </div>

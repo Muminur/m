@@ -11,7 +11,12 @@ interface SegmentEditorProps {
   adjacentSegmentId?: string;
 }
 
-export function SegmentEditor({ segment, onSave, onCancel, adjacentSegmentId }: SegmentEditorProps) {
+export function SegmentEditor({
+  segment,
+  onSave,
+  onCancel,
+  adjacentSegmentId,
+}: SegmentEditorProps) {
   const { t } = useTranslation();
   const [text, setText] = useState(segment.text);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -84,7 +89,10 @@ export function SegmentEditor({ segment, onSave, onCancel, adjacentSegmentId }: 
         >
           <Check size={12} /> {t("common.save", "Save")}
         </button>
-        <button onClick={onCancel} className="flex items-center gap-1 px-2 py-1 text-xs rounded hover:bg-accent">
+        <button
+          onClick={onCancel}
+          className="flex items-center gap-1 px-2 py-1 text-xs rounded hover:bg-accent"
+        >
           <X size={12} /> {t("common.cancel", "Cancel")}
         </button>
         <div className="ml-auto flex items-center gap-1">

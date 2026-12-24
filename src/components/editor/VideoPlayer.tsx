@@ -8,7 +8,12 @@ interface VideoPlayerProps {
   onTimeUpdate?: (timeMs: number) => void;
 }
 
-export function VideoPlayer({ videoUrl, currentTimeMs, subtitles, onTimeUpdate }: VideoPlayerProps) {
+export function VideoPlayer({
+  videoUrl,
+  currentTimeMs,
+  subtitles,
+  onTimeUpdate,
+}: VideoPlayerProps) {
   // Same asset-protocol conversion as usePlayer — Tauri webviews can't
   // fetch raw file:// paths directly.
   const src =

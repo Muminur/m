@@ -27,7 +27,10 @@ test.describe("M5 Settings", () => {
   });
 
   test("navigation back from settings works", async ({ page }) => {
-    await page.locator("nav").getByText(/library/i).click();
+    await page
+      .locator("nav")
+      .getByText(/library/i)
+      .click();
     await expect(page).toHaveURL(/\/library/);
   });
 });

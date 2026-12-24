@@ -103,9 +103,7 @@ function ModelCard({
           <div className="flex items-center gap-1.5">
             <span className="text-sm font-medium truncate">{model.displayName}</span>
             <span className="text-xs text-muted-foreground">·</span>
-            <span className="text-xs text-muted-foreground flex-none">
-              {model.fileSizeMb} MB
-            </span>
+            <span className="text-xs text-muted-foreground flex-none">{model.fileSizeMb} MB</span>
           </div>
           {model.supportsEnOnly && (
             <span className="inline-block mt-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent text-muted-foreground">
@@ -127,11 +125,7 @@ function ModelCard({
               : "text-muted-foreground hover:text-yellow-400 disabled:opacity-30 disabled:cursor-not-allowed",
           ].join(" ")}
         >
-          <Star
-            size={14}
-            fill={model.isDefault ? "currentColor" : "none"}
-            strokeWidth={1.5}
-          />
+          <Star size={14} fill={model.isDefault ? "currentColor" : "none"} strokeWidth={1.5} />
         </button>
       </div>
 
@@ -141,9 +135,7 @@ function ModelCard({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground">Downloading…</span>
-              <span className="text-xs text-muted-foreground">
-                {percentage.toFixed(0)}%
-              </span>
+              <span className="text-xs text-muted-foreground">{percentage.toFixed(0)}%</span>
             </div>
             <div className="bg-primary/20 rounded-full h-1">
               <div

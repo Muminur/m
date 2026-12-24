@@ -22,9 +22,7 @@ export function Layout() {
 
       {/* Resize handle 1 */}
       <ResizeHandle
-        onDrag={(delta) =>
-          setSidebarWidth((w) => Math.min(400, Math.max(160, w + delta)))
-        }
+        onDrag={(delta) => setSidebarWidth((w) => Math.min(400, Math.max(160, w + delta)))}
       />
 
       {/* Pane 2: List panel */}
@@ -37,9 +35,7 @@ export function Layout() {
 
       {/* Resize handle 2 */}
       <ResizeHandle
-        onDrag={(delta) =>
-          setListWidth((w) => Math.min(600, Math.max(200, w + delta)))
-        }
+        onDrag={(delta) => setListWidth((w) => Math.min(600, Math.max(200, w + delta)))}
       />
 
       {/* Pane 3: Detail panel */}

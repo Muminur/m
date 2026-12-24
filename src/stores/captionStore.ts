@@ -58,9 +58,7 @@ export const useCaptionStore = create<CaptionState>((set, get) => ({
     // Also update spotlight text if spotlight is visible
     if (get().spotlightVisible) {
       // Build display text from recent final segments + current partial
-      const recentFinals = updated
-        .filter((s) => s.isFinal)
-        .slice(-config.maxLines);
+      const recentFinals = updated.filter((s) => s.isFinal).slice(-config.maxLines);
       const partial = updated.filter((s) => !s.isFinal).pop();
       const lines = recentFinals.map((s) => s.text);
       if (partial) lines.push(partial.text);
