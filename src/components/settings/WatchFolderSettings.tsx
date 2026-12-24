@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Plus, Trash2, Eye, EyeOff } from "lucide-react";
@@ -10,126 +10,149 @@ import { TRANSCRIPTION_LANGUAGES } from "@/constants/transcriptionLanguages";
 import { formatError } from "@/lib/formatError";
 import type { WatchFolderConfig } from "@/lib/types";
 
+/**
+ * Changes run one at a time, across remounts too: each one reads the saved list
+ * only when the one before it has finished, so none writes over another.
+ */
+let lastChange: Promise<void> = Promise.resolve();
+
+function queueChange(change: (folders: WatchFolderConfig[]) => Promise<void>) {
+  lastChange = lastChange
+    .then(() => change(useSettingsStore.getState().settings?.watchFolders ?? []))
+    .catch((error) => console.error("Watch folder change failed:", error));
+}
+
 export function WatchFolderSettings() {
   const { t } = useTranslation();
   const { settings, updateSettings } = useSettingsStore();
   const { models, loadModels } = useModelStore();
   const watchFolders = useMemo(() => settings?.watchFolders ?? [], [settings?.watchFolders]);
   const downloadedModels = useMemo(() => models.filter((model) => model.isDownloaded), [models]);
+  /** Path keys the backend is watching; null until it has said. */
+  const [watched, setWatched] = useState<Set<string> | null>(null);
 
   useEffect(() => {
     if (models.length === 0) void loadModels();
   }, [loadModels, models.length]);
+
+  // Asked again after every saved change.
+  useEffect(() => {
+    let stale = false;
+    Promise.resolve(invoke<string[]>("list_watch_folders"))
+      .then((paths) => {
+        if (!stale) setWatched(new Set(paths.map(normalizedPathKey)));
+      })
+      // Without an answer nothing can be said about any folder.
+      .catch(() => {
+        if (!stale) setWatched(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [watchFolders]);
 
   const addFolder = useCallback(async () => {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected !== "string") return;
 
     const path = trimTrailingSeparators(selected);
-    const pathKey = normalizedPathKey(path);
-    if (watchFolders.some((folder) => normalizedPathKey(folder.path) === pathKey)) {
-      toast.error(t("watch_folders.duplicate"));
-      return;
-    }
-
-    const newFolder: WatchFolderConfig = {
-      path,
-      enabled: true,
-    };
-
-    // Start watching the folder in the backend
-    let nativeStarted = false;
-    try {
-      await invoke("add_watch_folder", { folderPath: path });
-      nativeStarted = true;
-      await updateSettings({ watchFolders: [...watchFolders, newFolder] });
-    } catch (err) {
-      if (nativeStarted) {
-        await invoke("remove_watch_folder", { folderPath: path }).catch((rollbackError) => {
-          console.error("Failed to roll back watch folder:", rollbackError);
-        });
+    queueChange(async (folders) => {
+      const pathKey = normalizedPathKey(path);
+      if (folders.some((folder) => normalizedPathKey(folder.path) === pathKey)) {
+        toast.error(t("watch_folders.duplicate"));
+        return;
       }
-      console.error("Failed to add watch folder:", err);
-      toast.error(t("watch_folders.watch_failed", { error: formatError(err) }));
-    }
-  }, [watchFolders, updateSettings, t]);
+
+      const newFolder: WatchFolderConfig = {
+        path,
+        enabled: true,
+      };
+
+      // Start watching the folder in the backend
+      let nativeStarted = false;
+      try {
+        await invoke("add_watch_folder", { folderPath: path });
+        nativeStarted = true;
+        await updateSettings({ watchFolders: [...folders, newFolder] });
+      } catch (err) {
+        if (nativeStarted) {
+          await invoke("remove_watch_folder", { folderPath: path }).catch((rollbackError) => {
+            console.error("Failed to roll back watch folder:", rollbackError);
+          });
+        }
+        console.error("Failed to add watch folder:", err);
+        toast.error(t("watch_folders.watch_failed", { error: formatError(err) }));
+      }
+    });
+  }, [updateSettings, t]);
 
   const removeFolder = useCallback(
-    async (index: number) => {
-      const folder = watchFolders[index];
-      const updated = watchFolders.filter((_, i) => i !== index);
+    (path: string) => {
+      queueChange(async (folders) => {
+        if (!folders.some((folder) => folder.path === path)) return;
 
-      let nativeStopped = false;
-      try {
-        await invoke("remove_watch_folder", { folderPath: folder.path });
-        nativeStopped = true;
-        await updateSettings({ watchFolders: updated });
-      } catch (err) {
-        if (nativeStopped) {
-          await invoke("add_watch_folder", { folderPath: folder.path }).catch((rollbackError) => {
-            console.error("Failed to restore watch folder after save error:", rollbackError);
+        let nativeStopped = false;
+        try {
+          await invoke("remove_watch_folder", { folderPath: path });
+          nativeStopped = true;
+          await updateSettings({ watchFolders: folders.filter((folder) => folder.path !== path) });
+        } catch (err) {
+          if (nativeStopped) {
+            await invoke("add_watch_folder", { folderPath: path }).catch((rollbackError) => {
+              console.error("Failed to restore watch folder after save error:", rollbackError);
+            });
+          }
+          console.error("Failed to remove watch folder:", err);
+          toast.error(t("watch_folders.stop_failed", { error: formatError(err) }));
+        }
+      });
+    },
+    [updateSettings, t]
+  );
+
+  /** `enabled` is what the clicked button offered, so a double click stays one change. */
+  const setFolderEnabled = useCallback(
+    (path: string, enabled: boolean) => {
+      queueChange(async (folders) => {
+        const current = folders.find((folder) => folder.path === path);
+        if (!current || current.enabled === enabled) return;
+
+        let nativeChanged = false;
+        try {
+          await invoke(enabled ? "add_watch_folder" : "remove_watch_folder", { folderPath: path });
+          nativeChanged = true;
+          await updateSettings({
+            watchFolders: folders.map((f) => (f.path === path ? { ...f, enabled } : f)),
           });
+        } catch (err) {
+          if (nativeChanged) {
+            const rollbackCommand = enabled ? "remove_watch_folder" : "add_watch_folder";
+            await invoke(rollbackCommand, { folderPath: path }).catch((rollbackError) => {
+              console.error("Failed to roll back watch folder toggle:", rollbackError);
+            });
+          }
+          console.error("Failed to toggle watch folder:", err);
+          toast.error(t("watch_folders.update_failed", { error: formatError(err) }));
         }
-        console.error("Failed to remove watch folder:", err);
-        toast.error(t("watch_folders.stop_failed", { error: formatError(err) }));
-      }
+      });
     },
-    [watchFolders, updateSettings, t]
+    [updateSettings, t]
   );
 
-  const toggleFolder = useCallback(
-    async (index: number) => {
-      const updated = watchFolders.map((f, i) => (i === index ? { ...f, enabled: !f.enabled } : f));
-      const folder = updated[index];
-      let nativeChanged = false;
-      try {
-        if (folder.enabled) {
-          await invoke("add_watch_folder", { folderPath: folder.path });
-        } else {
-          await invoke("remove_watch_folder", { folderPath: folder.path });
-        }
-        nativeChanged = true;
-        await updateSettings({ watchFolders: updated });
-      } catch (err) {
-        if (nativeChanged) {
-          const rollbackCommand = folder.enabled ? "remove_watch_folder" : "add_watch_folder";
-          await invoke(rollbackCommand, { folderPath: folder.path }).catch((rollbackError) => {
-            console.error("Failed to roll back watch folder toggle:", rollbackError);
+  const changeFolder = useCallback(
+    (path: string, changes: Partial<WatchFolderConfig>, failureKey: string) => {
+      queueChange(async (folders) => {
+        if (!folders.some((folder) => folder.path === path)) return;
+        try {
+          await updateSettings({
+            watchFolders: folders.map((f) => (f.path === path ? { ...f, ...changes } : f)),
           });
+        } catch (error) {
+          toast.error(t(failureKey, { error: formatError(error) }));
         }
-        console.error("Failed to toggle watch folder:", err);
-        toast.error(t("watch_folders.update_failed", { error: formatError(err) }));
-      }
+      });
     },
-    [watchFolders, updateSettings, t]
-  );
-
-  const updateFolderModel = useCallback(
-    async (index: number, modelId: string) => {
-      const updated = watchFolders.map((f, i) =>
-        i === index ? { ...f, modelId: modelId || undefined } : f
-      );
-      try {
-        await updateSettings({ watchFolders: updated });
-      } catch (error) {
-        toast.error(t("watch_folders.model_save_failed", { error: formatError(error) }));
-      }
-    },
-    [watchFolders, updateSettings, t]
-  );
-
-  const updateFolderLanguage = useCallback(
-    async (index: number, language: string) => {
-      const updated = watchFolders.map((f, i) =>
-        i === index ? { ...f, language: language || undefined } : f
-      );
-      try {
-        await updateSettings({ watchFolders: updated });
-      } catch (error) {
-        toast.error(t("watch_folders.language_save_failed", { error: formatError(error) }));
-      }
-    },
-    [watchFolders, updateSettings, t]
+    [updateSettings, t]
   );
 
   return (
@@ -156,9 +179,10 @@ export function WatchFolderSettings() {
         </div>
       ) : (
         <div className="space-y-3">
-          {watchFolders.map((folder, index) => (
+          {watchFolders.map((folder) => (
             <div
               key={folder.path}
+              data-testid="watch-folder"
               className={`p-3 rounded-md border transition-colors ${
                 folder.enabled
                   ? "border-border bg-background"
@@ -174,14 +198,14 @@ export function WatchFolderSettings() {
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
-                    onClick={() => toggleFolder(index)}
+                    onClick={() => setFolderEnabled(folder.path, !folder.enabled)}
                     className="p-1.5 rounded hover:bg-accent transition-colors"
                     title={folder.enabled ? t("watch_folders.disable") : t("watch_folders.enable")}
                   >
                     {folder.enabled ? <Eye size={14} /> : <EyeOff size={14} />}
                   </button>
                   <button
-                    onClick={() => removeFolder(index)}
+                    onClick={() => removeFolder(folder.path)}
                     className="p-1.5 rounded hover:bg-destructive/10 text-destructive transition-colors"
                     title={t("watch_folders.remove")}
                   >
@@ -189,6 +213,14 @@ export function WatchFolderSettings() {
                   </button>
                 </div>
               </div>
+
+              {folder.enabled && watched && !watched.has(normalizedPathKey(folder.path)) && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  <span className="font-medium">{t("watch_folders.not_watching")}</span>
+                  {": "}
+                  <span>{t("watch_folders.not_watching_hint")}</span>
+                </p>
+              )}
 
               {folder.enabled && (
                 <div className="flex gap-2 mt-2">
@@ -198,7 +230,11 @@ export function WatchFolderSettings() {
                       aria-label={t("watch_folders.language_for", { path: folder.path })}
                       value={folder.language ?? "auto"}
                       onChange={(e) =>
-                        updateFolderLanguage(index, e.target.value === "auto" ? "" : e.target.value)
+                        changeFolder(
+                          folder.path,
+                          { language: e.target.value === "auto" ? undefined : e.target.value },
+                          "watch_folders.language_save_failed"
+                        )
                       }
                       className="w-full px-2 py-1 text-xs text-foreground border border-border rounded bg-background focus:outline-none focus:ring-1 focus:ring-ring"
                     >
@@ -222,7 +258,13 @@ export function WatchFolderSettings() {
                     <select
                       aria-label={t("watch_folders.model_for", { path: folder.path })}
                       value={folder.modelId ?? ""}
-                      onChange={(e) => updateFolderModel(index, e.target.value)}
+                      onChange={(e) =>
+                        changeFolder(
+                          folder.path,
+                          { modelId: e.target.value || undefined },
+                          "watch_folders.model_save_failed"
+                        )
+                      }
                       className="w-full px-2 py-1 text-xs text-foreground border border-border rounded bg-background focus:outline-none focus:ring-1 focus:ring-ring"
                     >
                       <option value="">{t("watch_folders.default_model")}</option>

@@ -225,7 +225,9 @@
     "transcription_finished": "Transcriptie van {{file}} voltooid",
     "transcription_cancelled": "Transcriptie geannuleerd",
     "transcription_cancelled_for": "Transcriptie geannuleerd voor {{file}}",
-    "settings_load_failed": "Instellingen voor gecontroleerde mappen konden niet worden geladen"
+    "settings_load_failed": "Instellingen voor gecontroleerde mappen konden niet worden geladen",
+    "not_watching": "Wordt niet gecontroleerd",
+    "not_watching_hint": "Controleer of de map bestaat en schakel hem daarna uit en weer in."
   },
   "transcription_jobs": {
     "busy": "Er is al een andere transcriptie bezig. Probeer het opnieuw zodra die klaar is.",

@@ -225,7 +225,9 @@
     "transcription_finished": "Finished transcribing {{file}}",
     "transcription_cancelled": "Transcription cancelled",
     "transcription_cancelled_for": "Transcription cancelled for {{file}}",
-    "settings_load_failed": "Could not load watch-folder settings"
+    "settings_load_failed": "Could not load watch-folder settings",
+    "not_watching": "Not watching",
+    "not_watching_hint": "Check that the folder exists, then disable and enable it."
   },
   "transcription_jobs": {
     "busy": "Another transcription is running. Try again when it has finished.",

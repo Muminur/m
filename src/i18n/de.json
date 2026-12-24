@@ -225,7 +225,9 @@
     "transcription_finished": "Transkription von {{file}} abgeschlossen",
     "transcription_cancelled": "Transkription abgebrochen",
     "transcription_cancelled_for": "Transkription für {{file}} abgebrochen",
-    "settings_load_failed": "Einstellungen für überwachte Ordner konnten nicht geladen werden"
+    "settings_load_failed": "Einstellungen für überwachte Ordner konnten nicht geladen werden",
+    "not_watching": "Wird nicht überwacht",
+    "not_watching_hint": "Prüfen Sie, ob der Ordner existiert, und deaktivieren und aktivieren Sie ihn dann erneut."
   },
   "transcription_jobs": {
     "busy": "Es läuft bereits eine andere Transkription. Versuchen Sie es erneut, sobald sie abgeschlossen ist.",
