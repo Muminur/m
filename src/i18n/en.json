@@ -241,7 +241,13 @@
     "replaced_other": "Replaced {{count}} occurrences",
     "replace_stopped_one": "Replace All stopped early after {{count}} replacement: {{error}}",
     "replace_stopped_other": "Replace All stopped early after {{count}} replacements: {{error}}",
-    "retry": "Retry"
+    "retry": "Retry",
+    "transcribe": "Transcribe",
+    "not_transcribed": "There is no text for this audio yet.",
+    "job_queued": "Queued",
+    "job_running": "Transcribing…",
+    "job_progress": "Transcription progress",
+    "cancel_failed": "Could not cancel the transcription: {{error}}"
   },
   "auto_translate": {
     "unsupported": "Auto-translate is on, but offline translation is only available on macOS. You can turn it off in Settings.",

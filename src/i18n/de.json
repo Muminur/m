@@ -241,7 +241,13 @@
     "replaced_other": "{{count}} Vorkommen ersetzt",
     "replace_stopped_one": "„Alle ersetzen“ wurde nach {{count}} Ersetzung vorzeitig beendet: {{error}}",
     "replace_stopped_other": "„Alle ersetzen“ wurde nach {{count}} Ersetzungen vorzeitig beendet: {{error}}",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "transcribe": "Transkribieren",
+    "not_transcribed": "Zu dieser Audiodatei gibt es noch keinen Text.",
+    "job_queued": "In der Warteschlange",
+    "job_running": "Wird transkribiert…",
+    "job_progress": "Fortschritt der Transkription",
+    "cancel_failed": "Die Transkription konnte nicht abgebrochen werden: {{error}}"
   },
   "auto_translate": {
     "unsupported": "Die automatische Übersetzung ist aktiviert, aber die Offline-Übersetzung ist nur unter macOS verfügbar. Sie kann in den Einstellungen ausgeschaltet werden.",

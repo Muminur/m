@@ -29,6 +29,8 @@ vi.mock("react-i18next", () => ({
     t: (key: string, fallback?: string) => fallback ?? key,
     i18n: { language: "en", changeLanguage: vi.fn() },
   }),
+  // The app's i18n setup, which the page's background flow imports, needs it.
+  initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
 // Mock editor sub-components to simplify test

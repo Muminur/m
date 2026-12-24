@@ -5,11 +5,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { useTranscriptStore } from "@/stores/transcriptStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
-import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
+import { useTranscriptionJobStore, type TranscriptJob } from "@/stores/transcriptionJobStore";
 import { useTranslation } from "react-i18next";
-import { Clock, FileText, Loader2 } from "lucide-react";
+import { Clock, FileAudio, FileText, Loader2 } from "lucide-react";
 import type { Segment } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
+import {
+  cancelBackgroundTranscription,
+  startTranscriptionInBackground,
+} from "@/lib/autoTranscribe";
 import { PerformanceBar } from "@/components/transcription/PerformanceBar";
 import { FindReplace, type FindMatch } from "@/components/editor/FindReplace";
 import { Waveform, type WaveformHandle } from "@/components/editor/Waveform";
@@ -56,10 +60,8 @@ export function TranscriptDetail() {
   // Hooks — the early returns below render different hook-counts on different
   // ids/loading states, and a Zustand selector hook must run on every render.
   const pendingModel = useTranscribingStore((s) => (id ? s.pending[id] : undefined));
-  // A recording waiting for another job to finish is queued, not transcribing.
-  const isQueued = useTranscriptionJobStore(
-    (s) => (id ? s.jobsByTranscript[id]?.status : undefined) === "queued"
-  );
+  // This transcript's queued or running job, whoever started it.
+  const job = useTranscriptionJobStore((s) => (id ? s.jobsByTranscript[id] : undefined));
 
   // Real-time segments streamed via events before the full transcript loads
   const [streamingSegments, setStreamingSegments] = useState<Segment[]>([]);
@@ -389,7 +391,14 @@ export function TranscriptDetail() {
     );
   }
 
-  const showStartupSpinner = pendingModel !== undefined && displaySegments.length === 0;
+  const audioPath = current?.transcript.audioPath;
+  const hasNoText = displaySegments.length === 0;
+  // Audio that was never transcribed, or whose last try failed or was cancelled.
+  const canTranscribe = !!audioPath && current?.segments.length === 0 && !isTranscribing;
+  // A job always shows. Without one, only a page with no text has something to
+  // say: a start is under way, or one can be asked for.
+  const showStatus =
+    job !== undefined || (hasNoText && (pendingModel !== undefined || canTranscribe));
 
   return (
     <div className="flex flex-col h-full overflow-hidden" tabIndex={0}>
@@ -460,29 +469,18 @@ export function TranscriptDetail() {
       {/* Takes what the header, player and find bar leave. Each view scrolls
           inside it, so it and they must be able to shrink below their content. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {/* Startup spinner: transcript exists but transcription job is still
-            warming up (no segments emitted yet). Replaced as soon as the first
-            streaming segment arrives. */}
-        {showStartupSpinner ? (
-          <div className="flex flex-col items-center justify-center flex-1 gap-3 text-muted-foreground">
-            <Loader2 size={28} className="animate-spin text-primary" />
-            <p className="text-sm">
-              {t("transcription.starting_with_model", "Transcribing with {{model}}…", {
-                model: pendingModel,
-              })}
-            </p>
-          </div>
-        ) : isQueued && displaySegments.length === 0 ? (
-          <div className="flex flex-col items-center justify-center flex-1 gap-3 px-6 text-center text-muted-foreground">
-            <Clock size={28} />
-            <p className="text-sm">
-              {t(
-                "transcription_jobs.queued",
-                "Another transcription is running. This one is queued and will start when it finishes."
-              )}
-            </p>
-          </div>
-        ) : isTranscribing && streamingSegments.length > 0 ? (
+        {showStatus && (
+          <TranscriptionStatus
+            // A request still unanswered belongs to the transcript it was made for.
+            key={id}
+            transcriptId={id}
+            audioPath={audioPath}
+            job={job}
+            modelName={pendingModel}
+            compact={!hasNoText}
+          />
+        )}
+        {showStatus && hasNoText ? null : isTranscribing && streamingSegments.length > 0 ? (
           <div className="min-h-0 flex-1 overflow-auto px-6 py-4 space-y-1">
             {displaySegments.length === 0 && isTranscribing && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
@@ -510,6 +508,141 @@ export function TranscriptDetail() {
             onSaveSegment={handleSaveSegment}
           />
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What is happening to a transcript's audio, and what can be done about it:
+ * start a transcription, or stop the queued or running one.
+ */
+function TranscriptionStatus({
+  transcriptId,
+  audioPath,
+  job,
+  modelName,
+  compact,
+}: {
+  transcriptId: string;
+  audioPath: string | undefined;
+  job: TranscriptJob | undefined;
+  /** Set while a recording's or a retry's transcription starts and runs. */
+  modelName: string | undefined;
+  /** One line above the text, instead of filling an empty page. */
+  compact: boolean;
+}) {
+  const { t } = useTranslation();
+  // The refs stop a second click that arrives before the button is disabled.
+  const isStartingRef = useRef(false);
+  const isCancellingRef = useRef(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  // The job that agreed to stop. It is still listed until its end arrives.
+  const [stoppingJobId, setStoppingJobId] = useState<string | null>(null);
+
+  const start = async () => {
+    if (!audioPath || isStartingRef.current) return;
+    isStartingRef.current = true;
+    setIsStarting(true);
+    // Never rejects, and tells the user about a failure itself.
+    await startTranscriptionInBackground(audioPath, transcriptId);
+    isStartingRef.current = false;
+    setIsStarting(false);
+  };
+
+  const cancel = async () => {
+    if (isCancellingRef.current) return;
+    isCancellingRef.current = true;
+    setIsCancelling(true);
+    try {
+      const stopped = await cancelBackgroundTranscription(transcriptId);
+      if (stopped && job?.jobId) setStoppingJobId(job.jobId);
+    } catch (err) {
+      toast.error(t("transcript.cancel_failed", { error: formatError(err) }));
+    } finally {
+      isCancellingRef.current = false;
+      setIsCancelling(false);
+    }
+  };
+
+  const isQueued = job?.status === "queued";
+  const percent = job?.status === "running" ? Math.round(job.progress * 100) : null;
+  const isBusy = !isQueued && (job !== undefined || modelName !== undefined);
+  const Icon = isQueued ? Clock : isBusy ? Loader2 : FileAudio;
+  const iconClass = isBusy ? "flex-none animate-spin text-primary" : "flex-none";
+
+  const title = isQueued
+    ? t("transcript.job_queued")
+    : modelName !== undefined
+      ? t("transcription.starting_with_model", "Transcribing with {{model}}…", {
+          model: modelName,
+        })
+      : job
+        ? t("transcript.job_running")
+        : t("transcript.not_transcribed");
+
+  const isStopping = isCancelling || (!!job?.jobId && job.jobId === stoppingJobId);
+  const action = job ? (
+    <button
+      type="button"
+      onClick={() => void cancel()}
+      disabled={isStopping}
+      className="flex-none rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
+    >
+      {isStopping ? t("transcription_jobs.cancelling") : t("common.cancel")}
+    </button>
+  ) : modelName === undefined ? (
+    <button
+      type="button"
+      onClick={() => void start()}
+      disabled={isStarting}
+      className="flex-none rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+    >
+      {t("transcript.transcribe")}
+    </button>
+  ) : null;
+
+  if (compact) {
+    return (
+      <div className="flex flex-none items-center gap-2 border-b border-border px-4 py-2 text-sm text-muted-foreground">
+        <Icon size={14} className={iconClass} />
+        <span className="flex-1">{title}</span>
+        {percent !== null && <span className="font-mono text-xs">{percent}%</span>}
+        {action}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <div className="m-auto flex w-full max-w-sm flex-col items-center gap-3 px-6 py-4 text-center text-muted-foreground">
+        <Icon size={28} className={iconClass} />
+        <p className="text-sm">{title}</p>
+        {isQueued && (
+          <p className="text-xs">
+            {t(
+              "transcription_jobs.queued",
+              "Another transcription is running. This one is queued and will start when it finishes."
+            )}
+          </p>
+        )}
+        {percent !== null && (
+          <div className="flex w-full items-center gap-2">
+            <div
+              role="progressbar"
+              aria-label={t("transcript.job_progress")}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
+            >
+              <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+            </div>
+            <span className="font-mono text-xs">{percent}%</span>
+          </div>
+        )}
+        {action}
       </div>
     </div>
   );

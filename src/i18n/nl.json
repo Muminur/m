@@ -241,7 +241,13 @@
     "replaced_other": "{{count}} keer vervangen",
     "replace_stopped_one": "Alles vervangen is voortijdig gestopt na {{count}} vervanging: {{error}}",
     "replace_stopped_other": "Alles vervangen is voortijdig gestopt na {{count}} vervangingen: {{error}}",
-    "retry": "Opnieuw proberen"
+    "retry": "Opnieuw proberen",
+    "transcribe": "Transcriberen",
+    "not_transcribed": "Er is nog geen tekst bij deze audio.",
+    "job_queued": "In de wachtrij",
+    "job_running": "Bezig met transcriberen…",
+    "job_progress": "Voortgang van de transcriptie",
+    "cancel_failed": "De transcriptie kon niet worden geannuleerd: {{error}}"
   },
   "auto_translate": {
     "unsupported": "Automatisch vertalen staat aan, maar offline vertalen is alleen beschikbaar op macOS. Uitschakelen kan in de instellingen.",
