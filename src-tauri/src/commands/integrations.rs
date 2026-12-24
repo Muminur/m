@@ -94,6 +94,7 @@ pub async fn write_to_obsidian(
     tokio::task::spawn_blocking(move || {
         integrations::obsidian::write_to_obsidian(
             &config,
+            &transcript_id,
             &title,
             &segs,
             duration_ms,
