@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   finish: vi.fn(),
   loadTranscript: vi.fn(),
+  /** The transcript the user has open. */
+  currentId: null as string | null,
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -37,7 +39,7 @@ vi.mock("@/stores/transcribingStore", () => ({
 
 vi.mock("@/stores/transcriptStore", () => ({
   useTranscriptStore: {
-    getState: () => ({ loadTranscript: mocks.loadTranscript }),
+    getState: () => ({ currentId: mocks.currentId, loadTranscript: mocks.loadTranscript }),
   },
 }));
 
@@ -73,6 +75,7 @@ describe("recording auto-transcription", () => {
     mocks.start.mockReset();
     mocks.finish.mockReset();
     mocks.loadTranscript.mockReset().mockResolvedValue(undefined);
+    mocks.currentId = "transcript-1";
     mocks.invoke.mockImplementation(successfulInvoke);
     mocks.listen.mockImplementation((event: string, callback: EventCallback) => {
       const unlisten = vi.fn(() => mocks.listeners.delete(event));

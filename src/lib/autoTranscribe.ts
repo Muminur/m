@@ -52,6 +52,18 @@ async function pickDefaultModel(): Promise<WhisperModel | null> {
 }
 
 /**
+ * Show a finished job's text, but only if its transcript is the one on screen:
+ * loading it otherwise would replace whatever the user has open.
+ */
+function refreshIfOpen(transcriptId: string) {
+  const { currentId, loadTranscript } = useTranscriptStore.getState();
+  if (currentId !== transcriptId) return;
+  loadTranscript(transcriptId).catch((error) =>
+    console.error("[autoTranscribe] reload failed:", formatError(error))
+  );
+}
+
+/**
  * Fire-and-forget: kick off whisper for the just-stopped recording.
  *
  * Navigation to `/library/${transcriptId}` is done by the caller (tray
@@ -176,12 +188,7 @@ async function attachTerminalMonitor(existingTranscriptId: string): Promise<Term
     if (!terminal) return;
 
     if (terminal.kind === "complete") {
-      const transcriptId = terminal.payload.transcriptId;
-      console.info("[autoTranscribe] complete event for", transcriptId, "→ reloading from DB");
-      useTranscriptStore
-        .getState()
-        .loadTranscript(transcriptId)
-        .catch((error) => console.error("[autoTranscribe] reload failed:", formatError(error)));
+      refreshIfOpen(terminal.payload.transcriptId);
       return;
     }
 
