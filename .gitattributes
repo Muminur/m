@@ -15,3 +15,13 @@
 *.woff2 binary
 *.ttf binary
 *.otf binary
+
+# Audio and document fixtures
+*.m4a binary
+*.mp3 binary
+*.wav binary
+*.flac binary
+*.ogg binary
+*.mp4 binary
+*.docx binary
+*.pdf binary
