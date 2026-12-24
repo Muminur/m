@@ -486,3 +486,48 @@ describe("replace all", () => {
     expect(callsTo("undo")).toHaveLength(1);
   });
 });
+
+describe("completion of a job started from this page", () => {
+  const NOTICE = "There is no text for this audio yet.";
+
+  it("never shows the no-text notice between the streamed and the saved rows", async () => {
+    database.a = [];
+    const { emit } = trackListeners();
+    overrides.list_models = () => [
+      { id: "base", displayName: "Base", isDownloaded: true, isDefault: true },
+    ];
+    overrides.transcribe_file = () => ({ jobId: "job-1", transcriptId: "a" });
+    await open();
+    await click("Transcribe");
+    await emit("transcription:segment", {
+      jobId: "job-1",
+      transcriptId: "a",
+      segment: { index: 0, startMs: 0, endMs: 1000, text: "streamed words", confidence: 1 },
+    });
+    expect(screen.getByText("streamed words")).toBeInTheDocument();
+
+    let noticeShown = false;
+    const observer = new MutationObserver(() => {
+      noticeShown ||= document.body.textContent!.includes(NOTICE);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    // The page and the background flow each read the saved transcript.
+    const reads: Array<(value: unknown) => void> = [];
+    overrides.get_transcript = () => new Promise((resolve) => reads.push(resolve));
+    database.a = ["saved words"];
+    await emit("transcription:complete", { jobId: "job-1", transcriptId: "a" });
+    expect(reads).toHaveLength(2);
+
+    // The page's read, which the other one overtook, is answered first.
+    await act(async () => reads[0](detail("a")));
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(screen.getByText("streamed words")).toBeInTheDocument();
+
+    await act(async () => reads[1](detail("a")));
+    expect(screen.getByText("saved words")).toBeInTheDocument();
+    expect(screen.queryByText("streamed words")).not.toBeInTheDocument();
+    observer.disconnect();
+    expect(noticeShown).toBe(false);
+  });
+});

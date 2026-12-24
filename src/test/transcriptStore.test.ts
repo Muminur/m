@@ -121,6 +121,74 @@ describe("transcriptStore", () => {
       expect(useTranscriptStore.getState()).toMatchObject({ current: null, isLoading: false });
     });
 
+    /** Hold every `get_transcript` answer back, in the order asked. */
+    function holdAnswers() {
+      const answers: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
+      mockInvoke.mockImplementation(
+        () => new Promise((resolve, reject) => answers.push({ resolve, reject }))
+      );
+      return answers;
+    }
+
+    const settled = (promise: Promise<void>) => {
+      const state = { done: false };
+      void promise.then(() => (state.done = true));
+      return state;
+    };
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it.each(["answered", "rejected"])(
+      "keeps an overtaken load, %s, waiting for the newer load of the same transcript",
+      async (how) => {
+        const answers = holdAnswers();
+        const newer = { ...MOCK_DETAIL, segments: [MOCK_DETAIL.segments[0]] };
+        const { loadTranscript } = useTranscriptStore.getState();
+
+        const first = loadTranscript("t1");
+        const second = loadTranscript("t1");
+        const firstState = settled(first);
+        if (how === "answered") answers[0].resolve(MOCK_DETAIL);
+        else answers[0].reject("too late");
+        await nextTask();
+
+        expect(firstState.done).toBe(false);
+        // The overtaken answer itself is still not applied.
+        expect(useTranscriptStore.getState()).toMatchObject({ current: null, error: null });
+
+        answers[1].resolve(newer);
+        await Promise.all([first, second]);
+        expect(useTranscriptStore.getState().current).toEqual(newer);
+      }
+    );
+
+    it("does not keep a load waiting that a load of another transcript overtook", async () => {
+      const answers = holdAnswers();
+      const { loadTranscript } = useTranscriptStore.getState();
+
+      const first = loadTranscript("t1");
+      void loadTranscript("t2");
+      const firstState = settled(first);
+      answers[0].resolve(MOCK_DETAIL);
+      await nextTask();
+
+      expect(firstState.done).toBe(true);
+      expect(useTranscriptStore.getState()).toMatchObject({ currentId: "t2", current: null });
+    });
+
+    it("does not keep a load waiting that clearCurrent overtook", async () => {
+      const answers = holdAnswers();
+      const { loadTranscript, clearCurrent } = useTranscriptStore.getState();
+
+      const first = loadTranscript("t1");
+      clearCurrent();
+      const firstState = settled(first);
+      answers[0].resolve(MOCK_DETAIL);
+      await nextTask();
+
+      expect(firstState.done).toBe(true);
+      expect(useTranscriptStore.getState().current).toBeNull();
+    });
+
     it("reads again when a segment was edited while the response was under way", async () => {
       useTranscriptStore.setState({ current: MOCK_DETAIL, currentId: "t1" });
       const edited = {

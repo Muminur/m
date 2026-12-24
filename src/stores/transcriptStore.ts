@@ -23,7 +23,9 @@ interface TranscriptState {
   /**
    * Make `id` the current transcript and read it. If it is already loaded, this
    * refreshes it in place, without the loading flag. A response that a newer
-   * load or `clearCurrent` has overtaken is ignored. Never rejects.
+   * load or `clearCurrent` has overtaken is ignored. A load that a newer load of
+   * the same transcript overtook resolves only once that one has, so a caller
+   * resumes with the data in place. Never rejects.
    */
   loadTranscript: (id: string) => Promise<void>;
   /** Refresh `id` if it is still the current transcript; otherwise do nothing. */
@@ -36,6 +38,8 @@ interface TranscriptState {
 
 /** Identifies the newest load; an older one no longer counts. */
 let latestRequest = 0;
+/** The newest load itself. It never rejects. */
+let latestLoad: Promise<void> = Promise.resolve();
 /** Number of edits patched in, to notice one made while a response was under way. */
 let patchCount = 0;
 
@@ -51,7 +55,7 @@ export const useTranscriptStore = create<TranscriptState>((set, get) => ({
   error: null,
   notFound: false,
 
-  loadTranscript: async (id: string) => {
+  loadTranscript: (id: string) => {
     const request = ++latestRequest;
     const loaded = get().current;
     const isRefresh = loaded?.transcript.id === id;
@@ -63,23 +67,33 @@ export const useTranscriptStore = create<TranscriptState>((set, get) => ({
       notFound: false,
     });
 
-    try {
-      let detail: TranscriptDetail;
-      let patchesBefore: number;
-      do {
-        patchesBefore = patchCount;
-        detail = await invoke<TranscriptDetail>("get_transcript", { id });
-        if (request !== latestRequest) return;
-        // The response may predate an edit made meanwhile, so read again.
-      } while (patchesBefore !== patchCount);
-      set({ current: detail, isLoading: false });
-    } catch (err) {
-      if (request !== latestRequest) return;
-      const message = formatError(err);
-      const notFound = isNotFound(id, message);
-      // What was on screen may no longer match the database: do not keep it.
-      set({ current: null, isLoading: false, error: notFound ? null : message, notFound });
-    }
+    // For a load that was overtaken. Only a newer load of the same transcript is
+    // worth waiting for: not `clearCurrent`, another transcript or this one.
+    const waitForNewer = async () => {
+      if (get().currentId === id && latestLoad !== load) await latestLoad;
+    };
+
+    const load: Promise<void> = (async () => {
+      try {
+        let detail: TranscriptDetail;
+        let patchesBefore: number;
+        do {
+          patchesBefore = patchCount;
+          detail = await invoke<TranscriptDetail>("get_transcript", { id });
+          if (request !== latestRequest) return waitForNewer();
+          // The response may predate an edit made meanwhile, so read again.
+        } while (patchesBefore !== patchCount);
+        set({ current: detail, isLoading: false });
+      } catch (err) {
+        if (request !== latestRequest) return waitForNewer();
+        const message = formatError(err);
+        const notFound = isNotFound(id, message);
+        // What was on screen may no longer match the database: do not keep it.
+        set({ current: null, isLoading: false, error: notFound ? null : message, notFound });
+      }
+    })();
+    latestLoad = load;
+    return load;
   },
 
   refreshTranscript: async (id: string) => {
