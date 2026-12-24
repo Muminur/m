@@ -160,6 +160,7 @@ fn validate_webhook_url(url: &str) -> Result<(), AppError> {
 /// Fire a webhook with transcript data.
 ///
 /// Retrieves the webhook secret from the keychain if configured (service: "webhook").
+/// Nothing is sent if the secret cannot be read.
 #[tauri::command]
 pub async fn fire_webhook(
     url: String,
@@ -182,12 +183,14 @@ pub async fn fire_webhook(
         (t, segs.len())
     };
 
-    // Optionally get webhook secret from keychain (non-fatal if missing)
-    let secret = tokio::task::spawn_blocking(|| crate::keychain::get("webhook", "api_key"))
+    // Signed or not sent at all: a secret that cannot be read stops here.
+    let lookup = tokio::task::spawn_blocking(|| crate::keychain::get("webhook", "api_key"))
         .await
-        .ok()
-        .and_then(|r| r.ok())
-        .flatten();
+        .map_err(|e| AppError::IntegrationError {
+            code: IntegrationErrorCode::ConfigurationMissing,
+            message: format!("Keychain task failed, so nothing was sent: {}", e),
+        })?;
+    let secret = integrations::webhook::signing_secret(lookup, cfg!(target_os = "macos"))?;
 
     let config = integrations::webhook::WebhookConfig { url, secret };
 

@@ -12,6 +12,37 @@ pub struct WebhookConfig {
     pub secret: Option<String>,
 }
 
+/// Decide how a delivery is signed from what the keychain answered.
+///
+/// `Ok(None)` means no secret is configured and the request goes unsigned. A
+/// secret that may exist but cannot be used is an error, so that nothing is
+/// sent without the signature the receiver expects. Where there is no keychain
+/// (`keychain_available` is false) no secret can ever have been saved.
+pub fn signing_secret(
+    lookup: Result<Option<String>, AppError>,
+    keychain_available: bool,
+) -> Result<Option<String>, AppError> {
+    match lookup {
+        Ok(Some(secret)) if secret.is_empty() => Err(config_error(
+            "The stored webhook signing secret is empty, so nothing was sent. \
+             Save the secret again.",
+        )),
+        Ok(secret) => Ok(secret),
+        Err(_) if !keychain_available => Ok(None),
+        Err(e) => Err(config_error(format!(
+            "The webhook signing secret could not be read, so nothing was sent. Unlock the \
+             keychain or allow WhisperDesk to use it, then try again. ({e})"
+        ))),
+    }
+}
+
+fn config_error(message: impl Into<String>) -> AppError {
+    AppError::IntegrationError {
+        code: IntegrationErrorCode::ConfigurationMissing,
+        message: message.into(),
+    }
+}
+
 /// Compute HMAC-SHA256 hex digest of the given body using the provided secret.
 fn compute_signature(secret: &str, body: &[u8]) -> Result<String, AppError> {
     let mut mac =
@@ -136,6 +167,7 @@ pub async fn fire_webhook(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::StorageErrorCode;
 
     #[test]
     fn test_compute_signature() {
@@ -150,6 +182,45 @@ mod tests {
         let sig1 = compute_signature("key", b"data").unwrap();
         let sig2 = compute_signature("key", b"data").unwrap();
         assert_eq!(sig1, sig2);
+    }
+
+    fn keychain_failure() -> Result<Option<String>, AppError> {
+        Err(AppError::StorageError {
+            code: StorageErrorCode::IoError,
+            message: "Keychain get failed: user interaction is not allowed".into(),
+        })
+    }
+
+    #[test]
+    fn unreadable_secret_stops_the_delivery() {
+        let error = signing_secret(keychain_failure(), true)
+            .expect_err("a keychain failure must not turn into an unsigned delivery");
+        let message = error.to_string();
+        assert!(message.contains("nothing was sent"), "{message}");
+        assert!(
+            message.contains("user interaction is not allowed"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn empty_secret_entry_stops_the_delivery() {
+        let error = signing_secret(Ok(Some(String::new())), true)
+            .expect_err("an entry that cannot sign must not turn into an unsigned delivery");
+        assert!(error.to_string().contains("nothing was sent"), "{error}");
+    }
+
+    #[test]
+    fn webhook_without_a_secret_is_delivered_unsigned() {
+        assert_eq!(signing_secret(Ok(None), true).unwrap(), None);
+        // Without a keychain no secret can ever have been saved.
+        assert_eq!(signing_secret(keychain_failure(), false).unwrap(), None);
+    }
+
+    #[test]
+    fn stored_secret_is_used_for_signing() {
+        let secret = signing_secret(Ok(Some("s3cret".into())), true).unwrap();
+        assert_eq!(secret.as_deref(), Some("s3cret"));
     }
 
     #[test]
