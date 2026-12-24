@@ -11,11 +11,6 @@ export default function AiPage() {
       </div>
       <div className="flex-1 px-6 py-6 space-y-4 max-w-xl">
         <p className="text-sm text-muted-foreground">{t("ai.description")}</p>
-        <ol className="list-decimal pl-6 text-sm text-muted-foreground space-y-2">
-          <li>{t("ai.step_open_transcript")}</li>
-          <li>{t("ai.step_run_action")}</li>
-          <li>{t("ai.step_save_result")}</li>
-        </ol>
         <div>
           <Link to="/library" className="inline-flex text-sm text-primary hover:underline">
             {t("ai.open_library")}
