@@ -80,6 +80,68 @@ describe("transcriptStore", () => {
       expect(useTranscriptStore.getState().error).toBe("not found");
       expect(useTranscriptStore.getState().isLoading).toBe(false);
     });
+
+    it("refreshes the loaded transcript without the loading flag", async () => {
+      mockInvoke.mockResolvedValue(MOCK_DETAIL);
+      await useTranscriptStore.getState().loadTranscript("t1");
+
+      const refresh = useTranscriptStore.getState().loadTranscript("t1");
+
+      expect(useTranscriptStore.getState().isLoading).toBe(false);
+      expect(useTranscriptStore.getState().current).toEqual(MOCK_DETAIL);
+      await refresh;
+    });
+
+    it("ignores responses and errors of superseded requests", async () => {
+      const other = { ...MOCK_DETAIL, transcript: { ...MOCK_DETAIL.transcript, id: "t2" } };
+      const settle: Record<
+        string,
+        { resolve: (v: unknown) => void; reject: (e: unknown) => void }
+      > = {};
+      mockInvoke.mockImplementation(
+        (_command: string, { id }: { id: string }) =>
+          new Promise((resolve, reject) => {
+            settle[id] = { resolve, reject };
+          })
+      );
+      const { loadTranscript, clearCurrent } = useTranscriptStore.getState();
+
+      const failing = loadTranscript("t1");
+      const latest = loadTranscript("t2");
+      settle.t2.resolve(other);
+      await latest;
+      settle.t1.reject("too late");
+      await failing;
+      expect(useTranscriptStore.getState()).toMatchObject({ current: other, error: null });
+
+      const cleared = loadTranscript("t1");
+      clearCurrent();
+      settle.t1.resolve(MOCK_DETAIL);
+      await cleared;
+      expect(useTranscriptStore.getState()).toMatchObject({ current: null, isLoading: false });
+    });
+
+    it("reads again when a segment was edited while the response was under way", async () => {
+      useTranscriptStore.setState({ current: MOCK_DETAIL, currentId: "t1" });
+      const edited = {
+        ...MOCK_DETAIL,
+        segments: [{ ...MOCK_DETAIL.segments[0], text: "Edited" }, MOCK_DETAIL.segments[1]],
+      };
+      let answerFirst!: (value: unknown) => void;
+      mockInvoke.mockImplementation((command: string) => {
+        if (command === "update_segment") return Promise.resolve();
+        const first = mockInvoke.mock.calls.filter(([name]) => name === "get_transcript");
+        if (first.length > 1) return Promise.resolve(edited);
+        return new Promise((resolve) => (answerFirst = resolve));
+      });
+
+      const refresh = useTranscriptStore.getState().loadTranscript("t1");
+      await useTranscriptStore.getState().updateSegment("s1", "Edited");
+      answerFirst(MOCK_DETAIL);
+      await refresh;
+
+      expect(useTranscriptStore.getState().current?.segments[0].text).toBe("Edited");
+    });
   });
 
   describe("clearCurrent", () => {

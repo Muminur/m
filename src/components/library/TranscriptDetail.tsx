@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
-import { listen } from "@tauri-apps/api/event";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { listen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { useTranscriptStore } from "@/stores/transcriptStore";
@@ -37,7 +37,14 @@ interface TranscriptionCompleteEvent {
 export function TranscriptDetail() {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
-  const { current, isLoading, error, loadTranscript, clearCurrent } = useTranscriptStore();
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  // Only ever the transcript named by the route; null until it has been read.
+  const current = useTranscriptStore((s) => (s.current?.transcript.id === id ? s.current : null));
+  const error = useTranscriptStore((s) => (s.currentId === id ? s.error : null));
+  const isMissing = useTranscriptStore((s) => s.currentId === id && s.notFound);
+  const { loadTranscript, refreshTranscript, clearCurrent, patchSegment } =
+    useTranscriptStore.getState();
 
   // Spinner state: the tray "Stop and Transcribe" flow registers this
   // transcript in useTranscribingStore the moment it kicks off whisper.
@@ -80,97 +87,111 @@ export function TranscriptDetail() {
     return () => {
       clearCurrent();
       setStreamingSegments([]);
+      setIsTranscribing(false);
+      setCurrentTimeMs(0);
     };
   }, [id, loadTranscript, clearCurrent]);
+
+  // A transcript that was deleted or moved to the trash has no page to show.
+  useEffect(() => {
+    if (!isMissing) return;
+    toast.info(t("transcript.not_found"));
+    navigate({ pathname: "/library", search }, { replace: true });
+  }, [isMissing, navigate, search, t]);
 
   // Listen for real-time segment events from an active transcription
   useEffect(() => {
     if (!id) return;
 
-    let unlistenSegment: (() => void) | undefined;
-    let unlistenComplete: (() => void) | undefined;
-    let unlistenError: (() => void) | undefined;
-
-    const setup = async () => {
-      unlistenSegment = await listen<SegmentEvent>("transcription:segment", (event) => {
-        if (event.payload.transcriptId !== id) return;
-        setIsTranscribing(true);
-        setStreamingSegments((prev) => {
-          // De-duplicate by index (in case of re-delivery)
-          const exists = prev.some((s) => s.indexNum === event.payload.segment.index);
-          if (exists) return prev;
-          return [
-            ...prev,
-            {
-              id: `stream-${event.payload.segment.index}`,
-              transcriptId: id,
-              indexNum: event.payload.segment.index,
-              startMs: event.payload.segment.startMs,
-              endMs: event.payload.segment.endMs,
-              text: event.payload.segment.text,
-              confidence: event.payload.segment.confidence,
-              isDeleted: false,
-            },
-          ];
+    // Registering a listener takes a moment. One that is ready only after this
+    // transcript was left is removed at once.
+    let active = true;
+    const unlisteners: UnlistenFn[] = [];
+    const on = async <T,>(name: string, handler: (event: Event<T>) => void) => {
+      try {
+        const unlisten = await listen<T>(name, (event) => {
+          if (active) handler(event);
         });
-
-        // Reset the 60-second inactivity timeout on every new segment
-        if (stallTimeoutRef.current) clearTimeout(stallTimeoutRef.current);
-        stallTimeoutRef.current = setTimeout(() => {
-          console.warn("[TranscriptDetail] transcription stall detected for", id);
-          setIsTranscribing(false);
-          setStreamingSegments([]);
-          useTranscribingStore.getState().finish(id);
-          toast.warning("Transcription may have stalled — check transcript for partial results", {
-            duration: 8000,
-          });
-          loadTranscript(id);
-        }, 60_000);
-      });
-
-      unlistenComplete = await listen<TranscriptionCompleteEvent>(
-        "transcription:complete",
-        async (event) => {
-          if (event.payload.transcriptId !== id) return;
-          if (stallTimeoutRef.current) {
-            clearTimeout(stallTimeoutRef.current);
-            stallTimeoutRef.current = null;
-          }
-          setIsTranscribing(false);
-          setStreamingSegments([]);
-          // Full reload from DB to get persisted data with real IDs
-          await loadTranscript(id);
-        }
-      );
-
-      unlistenError = await listen<{ transcriptId?: string; jobId?: string; error: string }>(
-        "transcription:error",
-        (event) => {
-          // Only process scoped errors for this open transcript.
-          if (event.payload.transcriptId !== id) return;
-          if (stallTimeoutRef.current) {
-            clearTimeout(stallTimeoutRef.current);
-            stallTimeoutRef.current = null;
-          }
-          setIsTranscribing(false);
-          setStreamingSegments([]);
-          toast.error(`Transcription failed: ${event.payload.error}`, { duration: 10000 });
-        }
-      );
+        if (active) unlisteners.push(unlisten);
+        else unlisten();
+      } catch (err) {
+        console.error(`[TranscriptDetail] could not listen for ${name}:`, err);
+      }
     };
 
-    setup();
+    void on<SegmentEvent>("transcription:segment", (event) => {
+      if (event.payload.transcriptId !== id) return;
+      setIsTranscribing(true);
+      setStreamingSegments((prev) => {
+        // De-duplicate by index (in case of re-delivery)
+        const exists = prev.some((s) => s.indexNum === event.payload.segment.index);
+        if (exists) return prev;
+        return [
+          ...prev,
+          {
+            id: `stream-${event.payload.segment.index}`,
+            transcriptId: id,
+            indexNum: event.payload.segment.index,
+            startMs: event.payload.segment.startMs,
+            endMs: event.payload.segment.endMs,
+            text: event.payload.segment.text,
+            confidence: event.payload.segment.confidence,
+            isDeleted: false,
+          },
+        ];
+      });
 
+      // Reset the 60-second inactivity timeout on every new segment
+      if (stallTimeoutRef.current) clearTimeout(stallTimeoutRef.current);
+      stallTimeoutRef.current = setTimeout(() => {
+        console.warn("[TranscriptDetail] transcription stall detected for", id);
+        setIsTranscribing(false);
+        setStreamingSegments([]);
+        useTranscribingStore.getState().finish(id);
+        toast.warning("Transcription may have stalled — check transcript for partial results", {
+          duration: 8000,
+        });
+        void refreshTranscript(id);
+      }, 60_000);
+    });
+
+    void on<TranscriptionCompleteEvent>("transcription:complete", async (event) => {
+      if (event.payload.transcriptId !== id) return;
+      if (stallTimeoutRef.current) {
+        clearTimeout(stallTimeoutRef.current);
+        stallTimeoutRef.current = null;
+      }
+      // Reload from DB to get persisted data with real IDs. The streamed rows
+      // stay until then, so the page does not flash empty.
+      await refreshTranscript(id);
+      if (!active) return;
+      setIsTranscribing(false);
+      setStreamingSegments([]);
+    });
+
+    void on<{ transcriptId?: string; jobId?: string; error: string }>(
+      "transcription:error",
+      (event) => {
+        // Only process scoped errors for this open transcript.
+        if (event.payload.transcriptId !== id) return;
+        if (stallTimeoutRef.current) {
+          clearTimeout(stallTimeoutRef.current);
+          stallTimeoutRef.current = null;
+        }
+        setIsTranscribing(false);
+        setStreamingSegments([]);
+        toast.error(`Transcription failed: ${event.payload.error}`, { duration: 10000 });
+      }
+    );
     return () => {
-      unlistenSegment?.();
-      unlistenComplete?.();
-      unlistenError?.();
+      active = false;
+      unlisteners.forEach((unlisten) => unlisten());
       if (stallTimeoutRef.current) {
         clearTimeout(stallTimeoutRef.current);
         stallTimeoutRef.current = null;
       }
     };
-  }, [id, loadTranscript]);
+  }, [id, refreshTranscript]);
 
   // Auto-scroll to bottom as new segments stream in
   useEffect(() => {
@@ -251,7 +272,7 @@ export function TranscriptDetail() {
     const updated =
       segment.text.slice(0, match.index) + newText + segment.text.slice(match.index + match.length);
     await invoke("update_segment", { segmentId: segment.id, text: updated });
-    if (id) await loadTranscript(id);
+    patchSegment(segment.id, updated);
   };
 
   const handleReplaceAll = async (oldText: string, newText: string, caseSensitive: boolean) => {
@@ -275,7 +296,7 @@ export function TranscriptDetail() {
       throw new Error("Wait for transcription to finish before editing segments.");
     }
     await invoke("update_segment", { segmentId, text });
-    if (id) await loadTranscript(id);
+    patchSegment(segmentId, text);
   };
 
   if (!id) {
@@ -287,18 +308,25 @@ export function TranscriptDetail() {
     );
   }
 
-  if (isLoading && !isTranscribing) {
-    return (
+  // Without data there is nothing to show yet. A refresh keeps the data it has,
+  // so it never takes the player, the scroll position or the find bar down.
+  if (!current && !isTranscribing) {
+    return error ? (
+      <div className="flex flex-col items-center justify-center h-full gap-3 px-6 text-center">
+        <span role="alert" className="text-sm text-destructive">
+          {error}
+        </span>
+        <button
+          type="button"
+          onClick={() => void loadTranscript(id)}
+          className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
+        >
+          {t("transcript.retry")}
+        </button>
+      </div>
+    ) : (
       <div className="flex items-center justify-center h-full text-muted-foreground">
         <span className="text-sm">{t("common.loading")}</span>
-      </div>
-    );
-  }
-
-  if (error && !isTranscribing) {
-    return (
-      <div className="flex items-center justify-center h-full text-destructive">
-        <span className="text-sm">{error}</span>
       </div>
     );
   }
