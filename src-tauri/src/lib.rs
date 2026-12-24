@@ -24,6 +24,7 @@ pub mod watch;
 use std::sync::Arc;
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tokio::sync::Mutex as TokioMutex;
 
 trait WindowActivation {
@@ -58,9 +59,48 @@ fn activate_window(window: &impl WindowActivation) {
     }
 }
 
+/// The text of the dialog shown when the app cannot start.
+fn startup_error_message(
+    step: &str,
+    error: &dyn std::fmt::Display,
+    log_file: Option<&std::path::Path>,
+) -> String {
+    let log = match log_file {
+        Some(file) => format!("Details are in the log file:\n{}", file.display()),
+        None => "Details were printed to the terminal.".to_string(),
+    };
+    format!("WhisperDesk could not {step}.\n\n{error}\n\n{log}")
+}
+
+/// Setup cannot continue: log why, tell the user and quit. Returning the error
+/// from setup instead makes Tauri panic, and release builds abort on a panic
+/// without a word to the user.
+fn exit_with_startup_error(app: &tauri::AppHandle, step: &str, error: &dyn std::fmt::Display) -> ! {
+    let message = startup_error_message(step, error, logging::log_file().as_deref());
+    tracing::error!(%error, "startup failed: could not {step}");
+    eprintln!("{message}");
+    // `process::exit` runs no destructors, so write the log out now.
+    app.state::<logging::LogGuard>().close();
+    // The windows exist already and would sit unresponsive behind the dialog.
+    for window in app.webview_windows().values() {
+        let _ = window.hide();
+    }
+    // The dialog API warns against blocking the main thread. It is safe for a
+    // dialog without a parent window: Windows and macOS both run that on a
+    // thread of its own, which needs nothing from this one.
+    app.dialog()
+        .message(message)
+        .title("WhisperDesk could not start")
+        .kind(MessageDialogKind::Error)
+        .blocking_show();
+    std::process::exit(1)
+}
+
 pub fn run() {
+    // First, so that a panic anywhere is recorded, logging setup included.
+    logging::install_panic_hook();
     // Initialize logging first
-    logging::init();
+    let log_guard = logging::init();
 
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -82,7 +122,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_deep_link::init());
+        .plugin(tauri_plugin_deep_link::init())
+        // Closed on the way out, so that buffered log lines are written.
+        .manage(log_guard);
 
     // NSPanel support for the floating recorder (macOS-only crate).
     #[cfg(target_os = "macos")]
@@ -94,18 +136,30 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
 
+            // A step that fails ends in `exit_with_startup_error`; none of
+            // them may use `?` here.
+
             // Initialize database (wrapped in Arc for sharing across async tasks)
-            let db = database::init(&app_handle)?;
+            let db = database::init(&app_handle).unwrap_or_else(|error| {
+                let step = match app_handle.path().app_data_dir() {
+                    Ok(folder) => format!("open its database in {}", folder.display()),
+                    Err(_) => "open its database".to_string(),
+                };
+                exit_with_startup_error(&app_handle, &step, &error)
+            });
             app.manage(Arc::new(db));
 
             // Initialize settings
-            let settings = settings::AppSettings::load(&app_handle)?;
+            let settings = settings::AppSettings::load(&app_handle).unwrap_or_else(|error| {
+                exit_with_startup_error(&app_handle, "load its settings", &error)
+            });
 
             // Initialize NetworkGuard from network policy (must be before settings is managed)
-            let network_guard = Arc::new(network::guard::NetworkGuard::new(
-                settings.network_policy.clone(),
-            )?);
-            app.manage(network_guard);
+            let network_guard = network::guard::NetworkGuard::new(settings.network_policy.clone())
+                .unwrap_or_else(|error| {
+                    exit_with_startup_error(&app_handle, "set up network access", &error)
+                });
+            app.manage(Arc::new(network_guard));
 
             app.manage(std::sync::Mutex::new(settings));
 
@@ -113,10 +167,9 @@ pub fn run() {
             let models_dir = app_handle
                 .path()
                 .app_data_dir()
-                .map_err(|_| crate::error::AppError::StorageError {
-                    code: crate::error::StorageErrorCode::IoError,
-                    message: "Failed to resolve app data directory for models".into(),
-                })?
+                .unwrap_or_else(|error| {
+                    exit_with_startup_error(&app_handle, "find its models folder", &error)
+                })
                 .join("models");
             let model_manager = Arc::new(models::manager::ModelManager::new(models_dir));
             app.manage(Arc::clone(&model_manager));
@@ -195,7 +248,9 @@ pub fn run() {
             });
 
             // Initialize macOS menu bar tray
-            tray::setup_tray(app)?;
+            tray::setup_tray(app).unwrap_or_else(|error| {
+                exit_with_startup_error(&app_handle, "create its tray icon", &error)
+            });
 
             // Create + show the floating recorder widget on launch, honoring
             // the user's last-persisted visibility preference.
@@ -379,6 +434,7 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { .. } => audio::recording::finalize_before_exit(app),
             tauri::RunEvent::Exit => {
                 audio::recording::finalize_before_exit(app);
+                app.state::<logging::LogGuard>().close();
             }
             // The Dock icon was clicked. Visible windows do not matter: the
             // floating recorder may be the only one.
@@ -394,7 +450,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{activate_window, WindowActivation};
+    use super::{activate_window, startup_error_message, WindowActivation};
     use std::cell::RefCell;
 
     struct RecordingWindow {
@@ -433,6 +489,24 @@ mod tests {
         activate_window(&window);
 
         assert_eq!(*window.actions.borrow(), ["unminimize", "show", "focus"]);
+    }
+
+    #[test]
+    fn startup_error_message_says_what_failed_and_where_the_log_is() {
+        let log = std::path::Path::new("logs").join("whisperdesk.log.2026-12-24");
+
+        let message =
+            startup_error_message("open its database", &"file is not a database", Some(&log));
+
+        for part in [
+            "open its database",
+            "file is not a database",
+            &log.display().to_string(),
+        ] {
+            assert!(message.contains(part), "{part} missing from: {message}");
+        }
+        let message = startup_error_message("open its database", &"disk error", None);
+        assert!(message.contains("terminal"), "{message}");
     }
 
     #[test]
