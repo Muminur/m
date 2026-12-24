@@ -288,6 +288,7 @@ pub fn run() {
             commands::transcription::get_transcript,
             commands::transcription::list_transcripts,
             commands::transcription::update_segment,
+            commands::transcription::allow_transcript_audio,
             // Library
             commands::library::list_folders,
             commands::library::create_folder,

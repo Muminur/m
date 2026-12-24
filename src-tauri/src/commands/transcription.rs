@@ -1,12 +1,13 @@
 use crate::database::undo::{self, UndoManager};
 use crate::database::{segments, transcripts, Database};
-use crate::error::AppError;
+use crate::error::{AppError, StorageErrorCode};
 use crate::models::{manager::ModelManager, registry::ModelInfo};
 use crate::settings::{AccelerationBackend, AppSettings};
 use crate::transcription::{engine::TranscriptionParams, pipeline::TranscriptionManager};
 use rusqlite::{Connection, OptionalExtension};
+use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{command, AppHandle, State};
+use tauri::{command, AppHandle, Manager, State};
 
 /// Whether Whisper Metal inference is safe on this build target.
 ///
@@ -205,6 +206,42 @@ pub async fn cancel_transcription(
     Ok(transcription_manager.cancel(job_id.as_deref()))
 }
 
+fn transcript_not_found(id: &str) -> AppError {
+    AppError::StorageError {
+        code: StorageErrorCode::DatabaseError,
+        message: format!("Transcript '{id}' not found"),
+    }
+}
+
+fn audio_unavailable(message: String) -> AppError {
+    AppError::StorageError {
+        code: StorageErrorCode::IoError,
+        message,
+    }
+}
+
+/// The audio file stored for a transcript. An unknown transcript, one without
+/// audio and a stored path that is not a file are each refused.
+fn transcript_audio_file(db: &Database, transcript_id: &str) -> Result<PathBuf, AppError> {
+    // The database lock ends with this statement: a sleeping or network drive
+    // can take seconds to answer the look at the file below.
+    let transcript = transcripts::get_by_id(&*db.get()?, transcript_id)?
+        .ok_or_else(|| transcript_not_found(transcript_id))?;
+    let Some(path) = transcript.audio_path.filter(|path| !path.is_empty()) else {
+        return Err(audio_unavailable(format!(
+            "Transcript '{transcript_id}' has no audio file"
+        )));
+    };
+    let path = PathBuf::from(path);
+    if !path.is_file() {
+        return Err(audio_unavailable(format!(
+            "The audio file is missing or not a file: {}",
+            path.display()
+        )));
+    }
+    Ok(path)
+}
+
 // ─── Transcript query commands ────────────────────────────────────────────────
 
 #[command]
@@ -254,6 +291,23 @@ pub async fn get_transcript(
         segments: segs,
         speakers,
     })
+}
+
+/// Let the webview play the audio of one transcript wherever it is stored. The
+/// asset protocol scope in tauri.conf.json covers only the app data and home
+/// folders; this adds exactly the stored file to it, until the app quits.
+#[command]
+pub async fn allow_transcript_audio(
+    transcript_id: String,
+    app: AppHandle,
+    db: State<'_, Arc<Database>>,
+) -> Result<(), AppError> {
+    let audio = transcript_audio_file(&db, &transcript_id)?;
+    app.asset_protocol_scope()
+        .allow_file(&audio)
+        .map_err(|error| {
+            audio_unavailable(format!("Could not allow access to the audio file: {error}"))
+        })
 }
 
 #[command]
@@ -349,5 +403,88 @@ mod tests {
         assert!(load_transcription_performance(&conn, "missing")
             .unwrap()
             .is_none());
+    }
+
+    /// A database with one transcript whose stored audio path is `audio_path`.
+    fn database_with_audio(audio_path: Option<&str>) -> (Database, String) {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrations::run(&mut conn).unwrap();
+        let id = transcripts::insert(
+            &conn,
+            &transcripts::NewTranscript {
+                title: "Talk".into(),
+                duration_ms: None,
+                language: None,
+                model_id: None,
+                source_type: None,
+                source_url: None,
+                audio_path: audio_path.map(str::to_string),
+            },
+        )
+        .unwrap();
+        (Database::new(conn), id)
+    }
+
+    /// Why no access is given to the audio of this transcript.
+    fn audio_refusal(db: &Database, id: &str) -> String {
+        match transcript_audio_file(db, id) {
+            Ok(path) => panic!("access would be given to '{}'", path.display()),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn stored_audio_file_of_a_transcript_can_be_allowed() {
+        let folder = tempfile::tempdir().unwrap();
+        let audio = folder.path().join("Gespräch [1].mp3");
+        std::fs::write(&audio, b"audio").unwrap();
+        let (db, id) = database_with_audio(audio.to_str());
+
+        assert_eq!(transcript_audio_file(&db, &id).unwrap(), audio);
+    }
+
+    #[test]
+    fn audio_of_an_unknown_transcript_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let audio = folder.path().join("talk.mp3");
+        std::fs::write(&audio, b"audio").unwrap();
+        let (db, id) = database_with_audio(audio.to_str());
+
+        assert!(audio_refusal(&db, "no-such-id").contains("Transcript 'no-such-id' not found"));
+
+        // A transcript in the trash is not opened either.
+        transcripts::soft_delete(&db.get().unwrap(), &id).unwrap();
+        assert!(audio_refusal(&db, &id).contains("not found"));
+    }
+
+    #[test]
+    fn transcript_without_audio_gets_no_access() {
+        for audio_path in [None, Some("")] {
+            let (db, id) = database_with_audio(audio_path);
+            let refusal = audio_refusal(&db, &id);
+            assert!(refusal.contains("has no audio file"), "{refusal}");
+        }
+    }
+
+    #[test]
+    fn missing_audio_file_gets_no_access() {
+        let folder = tempfile::tempdir().unwrap();
+        let (db, id) = database_with_audio(folder.path().join("gone.wav").to_str());
+
+        let refusal = audio_refusal(&db, &id);
+
+        assert!(refusal.contains("missing or not a file"), "{refusal}");
+        assert!(refusal.contains("gone.wav"), "{refusal}");
+    }
+
+    #[test]
+    fn folder_stored_as_audio_gets_no_access() {
+        let folder = tempfile::tempdir().unwrap();
+        let (db, id) = database_with_audio(folder.path().to_str());
+
+        let refusal = audio_refusal(&db, &id);
+
+        assert!(refusal.contains("missing or not a file"), "{refusal}");
     }
 }
