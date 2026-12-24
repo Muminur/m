@@ -39,6 +39,34 @@ pub struct YouTubeDownloadProgress {
     pub speed: Option<String>,
 }
 
+// ── Link checking ──────────────────────────────────────────────────────────────
+
+const SINGLE_VIDEO_HINT: &str =
+    "Paste the link of one video, such as https://www.youtube.com/watch?v=… or https://youtu.be/…";
+const PLAYLIST_LINK: &str =
+    "This link points to a playlist, not a single video. Open one video and paste its link.";
+const CHANNEL_LINK: &str =
+    "This link points to a channel, not a single video. Open one video and paste its link.";
+const SEARCH_LINK: &str =
+    "This link is a search results page, not a single video. Open one video and paste its link.";
+
+fn invalid_url(message: impl Into<String>) -> AppError {
+    AppError::ImportError {
+        code: ImportErrorCode::InvalidUrl,
+        message: message.into(),
+    }
+}
+
+/// YouTube ids are 11 of these characters. The length is left open so that a
+/// change on YouTube's side does not lock users out.
+fn is_video_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 // ── Importer ──────────────────────────────────────────────────────────────────
 
 /// Handles downloading audio from YouTube URLs via yt-dlp.
@@ -56,7 +84,7 @@ impl YouTubeImporter {
         network: &NetworkGuard,
     ) -> Result<YouTubeImportResult, AppError> {
         // 1. Validate URL
-        Self::validate_url(url)?;
+        let video_url = Self::validate_url(url)?;
 
         // 2. Locate yt-dlp
         let binary = YtDlpManager::get_binary_path()?;
@@ -88,26 +116,15 @@ impl YouTubeImporter {
         //    -x              extract audio only
         //    --audio-format  convert to wav
         //    --audio-quality 0  best quality
-        //    --print-json    write metadata JSON to stdout
         //    --no-playlist   never download entire playlists by accident
+        //    --match-filters skip a stream that is still live
+        //    --print-json    write metadata JSON to stdout
+        //    --              nothing after it is read as an option
         // yt-dlp owns its networking. Re-check the shared policy immediately
         // before spawning it so settings changes during import preparation win.
         ensure_youtube_network_allowed(network)?;
         let output = Command::new(&binary)
-            .args([
-                "-x",
-                "--ffmpeg-location",
-                &ffmpeg_path,
-                "--audio-format",
-                "wav",
-                "--audio-quality",
-                "0",
-                "--no-playlist",
-                "--print-json",
-                "-o",
-                &output_template_str,
-                url,
-            ])
+            .args(ytdlp_args(&ffmpeg_path, &output_template_str, &video_url))
             .output()
             .map_err(|e| AppError::ImportError {
                 code: ImportErrorCode::DownloadFailed,
@@ -168,30 +185,76 @@ impl YouTubeImporter {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    /// Accept only youtube.com (and www/music subdomains) and youtu.be URLs.
-    pub fn validate_url(raw: &str) -> Result<(), AppError> {
-        let parsed = Url::parse(raw).map_err(|_| AppError::ImportError {
-            code: ImportErrorCode::InvalidUrl,
-            message: format!("Invalid URL: '{}'", raw),
-        })?;
-        let scheme_ok = parsed.scheme() == "https";
-        let host_ok = matches!(
-            parsed.host_str(),
-            Some("www.youtube.com")
-                | Some("youtube.com")
-                | Some("music.youtube.com")
-                | Some("youtu.be")
-        );
-        if !scheme_ok || !host_ok {
-            return Err(AppError::ImportError {
-                code: ImportErrorCode::InvalidUrl,
-                message: format!(
-                    "Invalid YouTube URL '{}'. Must be https://youtube.com or https://youtu.be.",
-                    raw
-                ),
-            });
+    /// Check that `raw` is a link to one YouTube video and return the address
+    /// to hand to yt-dlp: the watch page of that video and nothing else.
+    ///
+    /// The address is rebuilt from the video id, so a playlist named by the
+    /// link is never followed and no other text of the link reaches yt-dlp.
+    pub fn validate_url(raw: &str) -> Result<String, AppError> {
+        let link = raw.trim();
+        // The URL parser silently removes tabs and newlines, so look first.
+        if link.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(invalid_url(
+                "The link contains spaces or line breaks. Paste only the link of one video.",
+            ));
         }
-        Ok(())
+        let parsed = Url::parse(link)
+            .map_err(|_| invalid_url(format!("Invalid URL: '{raw}'. {SINGLE_VIDEO_HINT}")))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(invalid_url(format!(
+                "Only http and https YouTube links can be imported. {SINGLE_VIDEO_HINT}"
+            )));
+        }
+
+        let path: Vec<&str> = parsed
+            .path_segments()
+            .map(|parts| parts.filter(|part| !part.is_empty()).collect())
+            .unwrap_or_default();
+        let query = |name: &str| {
+            parsed
+                .query_pairs()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.into_owned())
+        };
+
+        let mut site = "www.youtube.com";
+        let video_id = match parsed.host_str().unwrap_or_default() {
+            "youtu.be" | "www.youtu.be" => path.first().map(|id| id.to_string()),
+            host @ ("youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com") => {
+                if host == "music.youtube.com" {
+                    site = "music.youtube.com";
+                }
+                match path.as_slice() {
+                    ["watch"] => query("v"),
+                    ["embed", "videoseries", ..] => return Err(invalid_url(PLAYLIST_LINK)),
+                    ["embed", "live_stream", ..] => return Err(invalid_url(CHANNEL_LINK)),
+                    ["shorts" | "embed" | "live" | "v", id, ..] => Some(id.to_string()),
+                    ["playlist", ..] => return Err(invalid_url(PLAYLIST_LINK)),
+                    ["channel" | "c" | "user", ..] => return Err(invalid_url(CHANNEL_LINK)),
+                    [name, ..] if name.starts_with('@') => return Err(invalid_url(CHANNEL_LINK)),
+                    ["results", ..] => return Err(invalid_url(SEARCH_LINK)),
+                    _ => None,
+                }
+            }
+            "youtube-nocookie.com" | "www.youtube-nocookie.com" => match path.as_slice() {
+                ["embed", "videoseries", ..] => return Err(invalid_url(PLAYLIST_LINK)),
+                ["embed", id, ..] => Some(id.to_string()),
+                _ => None,
+            },
+            _ => {
+                return Err(invalid_url(format!(
+                    "Only YouTube links can be imported. {SINGLE_VIDEO_HINT}"
+                )))
+            }
+        };
+
+        match video_id {
+            Some(id) if is_video_id(&id) => Ok(format!("https://{site}/watch?v={id}")),
+            _ if query("list").is_some() => Err(invalid_url(PLAYLIST_LINK)),
+            _ => Err(invalid_url(format!(
+                "This link does not name a video. {SINGLE_VIDEO_HINT}"
+            ))),
+        }
     }
 
     /// Map yt-dlp stderr output to an appropriate error code.
@@ -257,6 +320,29 @@ impl YouTubeImporter {
             ),
         })
     }
+}
+
+/// The yt-dlp command line that downloads one video's audio as WAV.
+fn ytdlp_args(ffmpeg_path: &str, output_template: &str, video_url: &str) -> Vec<String> {
+    [
+        "-x",
+        "--ffmpeg-location",
+        ffmpeg_path,
+        "--audio-format",
+        "wav",
+        "--audio-quality",
+        "0",
+        "--no-playlist",
+        "--match-filters",
+        "!is_live",
+        "--print-json",
+        "-o",
+        output_template,
+        "--",
+        video_url,
+    ]
+    .map(str::to_string)
+    .to_vec()
 }
 
 /// yt-dlp may access arbitrary external hosts while resolving and downloading
@@ -386,5 +472,145 @@ mod tests {
         let json = serde_json::to_value(&result).unwrap();
         assert!(json["durationMs"].is_null());
         assert!(json["thumbnailUrl"].is_null());
+    }
+
+    /// The message a rejected link produces.
+    fn rejection(link: &str) -> String {
+        match YouTubeImporter::validate_url(link) {
+            Err(AppError::ImportError {
+                code: ImportErrorCode::InvalidUrl,
+                message,
+            }) => message,
+            other => panic!("{link:?} should be rejected as an invalid URL, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_video_forms_are_accepted() {
+        let watch = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        let music = "https://music.youtube.com/watch?v=dQw4w9WgXcQ";
+        for (link, address) in [
+            (watch, watch),
+            (music, music),
+            ("https://youtube.com/watch?v=dQw4w9WgXcQ", watch),
+            ("http://www.youtube.com/watch?v=dQw4w9WgXcQ", watch),
+            ("https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42s", watch),
+            (
+                "https://WWW.YouTube.com/watch?feature=share&v=dQw4w9WgXcQ",
+                watch,
+            ),
+            (
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLx0sYbCqOb8TBPRdm&index=3",
+                watch,
+            ),
+            (
+                "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVM",
+                music,
+            ),
+            ("https://youtu.be/dQw4w9WgXcQ", watch),
+            ("https://youtu.be/dQw4w9WgXcQ?si=abc-123&t=10", watch),
+            ("https://youtu.be/dQw4w9WgXcQ?list=PL123", watch),
+            (
+                "https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share",
+                watch,
+            ),
+            ("https://youtube.com/embed/dQw4w9WgXcQ?start=5", watch),
+            ("https://www.youtube.com/live/dQw4w9WgXcQ?si=x", watch),
+            ("https://www.youtube.com/v/dQw4w9WgXcQ", watch),
+            ("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", watch),
+            ("  https://youtu.be/dQw4w9WgXcQ\n", watch),
+        ] {
+            match YouTubeImporter::validate_url(link) {
+                Ok(rebuilt) => assert_eq!(rebuilt, address, "{link}"),
+                Err(error) => panic!("{link} was rejected: {error}"),
+            }
+        }
+    }
+
+    #[test]
+    fn playlist_only_url_is_rejected() {
+        for link in [
+            "https://www.youtube.com/playlist?list=PL123",
+            "https://music.youtube.com/playlist?list=PL123",
+            "https://youtube.com/watch?list=PL123",
+            "https://www.youtube.com/embed/videoseries?list=PL123",
+        ] {
+            let message = rejection(link);
+            assert!(message.contains("playlist"), "{link}: {message}");
+        }
+    }
+
+    #[test]
+    fn channel_url_is_rejected() {
+        for link in [
+            "https://www.youtube.com/@channel",
+            "https://www.youtube.com/@channel/videos",
+            "https://www.youtube.com/@channel/live",
+            "https://www.youtube.com/channel/UC1234567890",
+            "https://www.youtube.com/c/SomeName",
+            "https://www.youtube.com/user/somename",
+            "https://www.youtube.com/embed/live_stream?channel=UC123",
+        ] {
+            let message = rejection(link);
+            assert!(message.contains("channel"), "{link}: {message}");
+        }
+    }
+
+    #[test]
+    fn links_that_name_no_video_are_rejected() {
+        let message = rejection("https://www.youtube.com/results?search_query=rust");
+        assert!(message.contains("search"), "{message}");
+
+        for link in [
+            "https://www.youtube.com/",
+            "https://www.youtube.com/feed/subscriptions",
+            "https://www.youtube.com/watch",
+            "https://www.youtube.com/watch?v=",
+            "https://www.youtube.com/shorts/",
+            "https://youtu.be/",
+            "https://vimeo.com/123456789",
+            "https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ",
+            "https://youtube.com@evil.com/watch?v=dQw4w9WgXcQ",
+            "https://evil.com/youtu.be/dQw4w9WgXcQ",
+            "ftp://youtube.com/watch?v=dQw4w9WgXcQ",
+            "file:///etc/passwd",
+            "youtube.com/watch?v=dQw4w9WgXcQ",
+        ] {
+            assert!(!rejection(link).is_empty(), "{link}");
+        }
+    }
+
+    #[test]
+    fn option_injection_is_rejected() {
+        for link in [
+            "-o/tmp/x",
+            "--exec=touch pwned",
+            "--config-location=https://youtu.be/dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ --exec=rm",
+            "https://youtu.be/dQw4w9WgXcQ\n--exec=rm",
+            "https://youtu.be/dQw4w9\tWgXcQ",
+            "https://youtu.be/dQw4w9\u{0}WgXcQ",
+            "https://youtu.be/dQw4w9\r\nWgXcQ",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ%20--exec",
+        ] {
+            rejection(link);
+        }
+    }
+
+    #[test]
+    fn ytdlp_args_forbid_playlists() {
+        let video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        let args = ytdlp_args("/usr/bin/ffmpeg", "out/%(title)s.%(ext)s", video);
+
+        assert!(args.iter().any(|a| a == "--no-playlist"));
+        assert!(!args.iter().any(|a| a == "--yes-playlist"));
+        let filter = args
+            .iter()
+            .position(|a| a == "--match-filters")
+            .expect("live streams are not filtered out");
+        assert_eq!(args[filter + 1], "!is_live");
+        // Nothing after "--" can be read as an option.
+        assert_eq!(&args[args.len() - 2..], ["--", video]);
+        assert_eq!(args.iter().filter(|a| *a == "--").count(), 1);
     }
 }
