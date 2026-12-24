@@ -30,6 +30,10 @@
     "system": "System Audio",
     "both": "Mic + System"
   },
+  "floating": {
+    "start_failed": "Start failed",
+    "stop_failed": "Stop failed"
+  },
   "models": {
     "download": "Download",
     "delete": "Delete",

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Mic, Square, Loader2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
+import { formatError } from "@/lib/formatError";
 
 /** Backend RecordingStatus serializes snake_case: idle|recording|paused|stopping. */
 type BackendStatus = "idle" | "recording" | "paused" | "stopping";
@@ -12,6 +14,12 @@ interface LevelPayload {
   durationMs?: number;
   duration_ms?: number;
   status: BackendStatus;
+}
+
+/** A start or stop that failed, shown in the pill until the next action. */
+interface Failure {
+  action: "start" | "stop";
+  reason: string;
 }
 
 /** Number of bars in the live level meter. */
@@ -38,10 +46,13 @@ function normalizeLevel(db: number | undefined): number {
  * window): record/stop button + live level meter + elapsed timer.
  */
 export function FloatingRecorder() {
+  const { t } = useTranslation();
   const [status, setStatus] = useState<BackendStatus>("idle");
   const [durationMs, setDurationMs] = useState(0);
   const [level, setLevel] = useState(0); // normalized 0..1
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const polledStatusRef = useRef<BackendStatus>("idle");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Stable per-bar phase offsets so the equalizer looks organic, not uniform.
   const phasesRef = useRef<number[]>(
@@ -64,6 +75,9 @@ export function FloatingRecorder() {
     const poll = async () => {
       try {
         const lvl = await invoke<LevelPayload>("get_recording_level");
+        // A recording started elsewhere (tray, main window) is a new action.
+        if (polledStatusRef.current === "idle" && lvl.status !== "idle") setFailure(null);
+        polledStatusRef.current = lvl.status;
         setStatus(lvl.status);
         setDurationMs(lvl.durationMs ?? lvl.duration_ms ?? 0);
         setLevel(normalizeLevel(lvl.levelDb ?? lvl.level_db));
@@ -83,7 +97,9 @@ export function FloatingRecorder() {
 
   const handleClick = useCallback(async () => {
     if (busy || isStopping) return;
+    const action = isRecording ? "stop" : "start";
     setBusy(true);
+    setFailure(null);
     try {
       if (isRecording) {
         // Hand off to the shared stop→transcribe→redirect pipeline.
@@ -101,6 +117,7 @@ export function FloatingRecorder() {
       }
     } catch (err) {
       console.error("[float] action failed:", err);
+      setFailure({ action, reason: formatError(err) });
     } finally {
       setBusy(false);
     }
@@ -126,7 +143,9 @@ export function FloatingRecorder() {
     // Root fills the transparent window; the pill floats centered within it.
     <div className="flex h-screen w-screen items-center justify-center bg-transparent select-none">
       <div
-        // The whole pill is draggable to reposition the HUD…
+        // The whole pill is draggable to reposition the HUD. Tauri looks for the
+        // attribute on the element under the pointer only, so every
+        // non-interactive child carries it too.
         data-tauri-drag-region
         className="flex h-14 items-center gap-3 rounded-full border border-white/10 bg-neutral-900/80 px-2.5 pr-4 shadow-2xl shadow-black/50 backdrop-blur-xl"
       >
@@ -152,27 +171,46 @@ export function FloatingRecorder() {
           )}
         </button>
 
-        {/* Live level meter (equalizer bars). */}
-        <div
-          className="flex h-8 items-center gap-[3px]"
-          role="img"
-          aria-label={isRecording ? "Audio input level" : "Idle"}
-        >
-          {phasesRef.current.map((_, i) => (
-            <span
-              key={i}
-              className={`w-[3px] rounded-full transition-[height,background-color] duration-150 ease-out ${
-                isRecording ? "bg-red-400" : "bg-white/25"
-              }`}
-              style={{ height: `${barHeight(i)}%` }}
-            />
-          ))}
-        </div>
+        {failure ? (
+          // In place of the meter and timer: the window has no room for both.
+          <span
+            data-tauri-drag-region
+            role="alert"
+            title={failure.reason}
+            className="text-xs font-medium text-red-300"
+          >
+            {t(failure.action === "start" ? "floating.start_failed" : "floating.stop_failed")}
+          </span>
+        ) : (
+          <>
+            {/* Live level meter (equalizer bars). */}
+            <div
+              data-tauri-drag-region
+              className="flex h-8 items-center gap-[3px]"
+              role="img"
+              aria-label={isRecording ? "Audio input level" : "Idle"}
+            >
+              {phasesRef.current.map((_, i) => (
+                <span
+                  key={i}
+                  data-tauri-drag-region
+                  className={`w-[3px] rounded-full transition-[height,background-color] duration-150 ease-out ${
+                    isRecording ? "bg-red-400" : "bg-white/25"
+                  }`}
+                  style={{ height: `${barHeight(i)}%` }}
+                />
+              ))}
+            </div>
 
-        {/* Elapsed time / idle label. */}
-        <span className="min-w-[3.25rem] text-right font-mono text-xs tabular-nums text-white/90">
-          {isRecording ? formatDuration(durationMs) : isStopping ? "…" : "Ready"}
-        </span>
+            {/* Elapsed time / idle label. */}
+            <span
+              data-tauri-drag-region
+              className="min-w-[3.25rem] text-right font-mono text-xs tabular-nums text-white/90"
+            >
+              {isRecording ? formatDuration(durationMs) : isStopping ? "…" : "Ready"}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

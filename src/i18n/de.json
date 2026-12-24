@@ -30,6 +30,10 @@
     "system": "Systemton",
     "both": "Mikrofon + System"
   },
+  "floating": {
+    "start_failed": "Start fehlgeschlagen",
+    "stop_failed": "Stopp fehlgeschlagen"
+  },
   "models": {
     "download": "Herunterladen",
     "delete": "Löschen",

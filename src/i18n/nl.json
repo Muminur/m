@@ -30,6 +30,10 @@
     "system": "Systeemaudio",
     "both": "Microfoon + Systeem"
   },
+  "floating": {
+    "start_failed": "Starten mislukt",
+    "stop_failed": "Stoppen mislukt"
+  },
   "models": {
     "download": "Downloaden",
     "delete": "Verwijderen",
