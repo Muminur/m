@@ -126,18 +126,7 @@ pub async fn move_to_folder(
     db: State<'_, Arc<Database>>,
 ) -> Result<(), AppError> {
     let conn = db.get()?;
-    transcripts::update(
-        &conn,
-        &transcript_id,
-        &transcripts::TranscriptUpdate {
-            title: None,
-            language: None,
-            is_starred: None,
-            folder_id,
-            word_count: None,
-            speaker_count: None,
-        },
-    )
+    transcripts::move_to_folder(&conn, &transcript_id, folder_id.as_deref())
 }
 
 // ─── Tag commands ────────────────────────────────────────────────────────────

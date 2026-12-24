@@ -217,6 +217,30 @@ pub fn update(conn: &Connection, id: &str, upd: &TranscriptUpdate) -> Result<(),
     Ok(())
 }
 
+/// Move a transcript to a folder, or out of its folder with `None`.
+pub fn move_to_folder(
+    conn: &Connection,
+    id: &str,
+    folder_id: Option<&str>,
+) -> Result<(), AppError> {
+    let updated = conn
+        .execute(
+            "UPDATE transcripts SET folder_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, folder_id, Utc::now().timestamp()],
+        )
+        .map_err(|e| AppError::StorageError {
+            code: StorageErrorCode::DatabaseError,
+            message: format!("Failed to move transcript to folder: {}", e),
+        })?;
+    if updated == 0 {
+        return Err(AppError::StorageError {
+            code: StorageErrorCode::DatabaseError,
+            message: format!("Transcript '{}' not found", id),
+        });
+    }
+    Ok(())
+}
+
 /// Attach a freshly-started transcription run to an existing placeholder
 /// transcript row (created at recording-stop time). Updates model_id and
 /// language unconditionally; updates audio_path only if currently NULL so
@@ -509,5 +533,32 @@ mod tests {
         let conn = test_db();
         let error = attach_to_transcription(&conn, "gone", "base", None, None).unwrap_err();
         assert!(error.to_string().contains("gone"), "{error}");
+    }
+
+    #[test]
+    fn move_to_folder_none_clears_folder() {
+        let conn = test_db();
+        conn.execute("INSERT INTO folders (id, name) VALUES ('f1', 'Work')", [])
+            .unwrap();
+        let id = insert(
+            &conn,
+            &NewTranscript {
+                title: "T".into(),
+                duration_ms: None,
+                language: None,
+                model_id: None,
+                source_type: None,
+                source_url: None,
+                audio_path: None,
+            },
+        )
+        .unwrap();
+        let folder = || get_by_id(&conn, &id).unwrap().unwrap().folder_id;
+
+        move_to_folder(&conn, &id, Some("f1")).unwrap();
+        assert_eq!(folder().as_deref(), Some("f1"));
+        move_to_folder(&conn, &id, None).unwrap();
+        assert_eq!(folder(), None);
+        move_to_folder(&conn, "gone", None).unwrap_err();
     }
 }
