@@ -1,28 +1,40 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// The specs run against the Vite dev server in a plain browser; e2e/fixtures
+// stands in for the Tauri backend.
+//
+// Not the app's 1420: that port may belong to `tauri dev` or to another
+// checkout, and a run must only ever test the server it started itself.
+const PORT = 1431;
+const BASE_URL = `http://localhost:${PORT}`;
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  // One dev server and a small suite: more browsers gain little and cost memory.
+  workers: 1,
+  timeout: 30_000,
+  // Vite compiles a lazy route on its first visit.
+  expect: { timeout: 10_000 },
   reporter: [["html", { open: "never" }], ["list"]],
   use: {
-    baseURL: "http://localhost:1420",
+    baseURL: BASE_URL,
+    locale: "en-US",
     trace: "on-first-retry",
   },
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      // PW_CHANNEL=msedge drives the installed Edge; unset means Playwright's Chromium.
+      use: { ...devices["Desktop Chrome"], channel: process.env.PW_CHANNEL || undefined },
     },
-    // webkit requires macOS 14+; enable when upgrading CI runners
-    // { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://localhost:1420",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120 * 1000,
+    command: `npm run dev -- --port ${PORT} --strictPort`,
+    url: BASE_URL,
+    reuseExistingServer: false,
+    timeout: 120_000,
   },
 });

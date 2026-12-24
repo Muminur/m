@@ -1,0 +1,64 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "../fixtures/tauri";
+
+const main = (page: Page) => page.getByRole("main");
+const networkPolicy = (page: Page) => main(page).getByRole("combobox", { name: "Network Policy" });
+
+test("shows the saved settings", async ({ page, tauri }) => {
+  tauri.data.settings.network_policy = "local_only";
+  tauri.data.settings.acceleration_backend = "cpu";
+  tauri.data.settings.watch_folders = [
+    { path: "C:/Users/test/Inbox", model_id: null, language: null, enabled: true },
+  ];
+
+  await page.goto("/settings");
+
+  await expect(main(page).getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(networkPolicy(page)).toHaveValue("local_only");
+  await expect(main(page).getByRole("radio", { name: /CPU Only/ })).toBeChecked();
+  await expect(main(page).getByRole("radio", { name: /Metal/ })).toBeDisabled();
+  await expect(main(page).getByTestId("watch-folder")).toContainText("C:/Users/test/Inbox");
+  await expect(main(page).getByText("Current version: 1.0.2")).toBeVisible();
+});
+
+test("changing the network policy saves it", async ({ page, tauri }) => {
+  await page.goto("/settings");
+  await expect(networkPolicy(page)).toHaveValue("allow_all");
+
+  await networkPolicy(page).selectOption("offline");
+
+  await expect(page.getByText("Network policy updated for new requests")).toBeVisible();
+  await expect(networkPolicy(page)).toHaveValue("offline");
+  expect(tauri.callsTo("update_settings")).toEqual([{ updates: { network_policy: "offline" } }]);
+});
+
+test("adding a watch folder starts watching it and saves it", async ({ page, tauri }) => {
+  tauri.on("plugin:dialog|open", () => "C:/Users/test/Inbox");
+  await page.goto("/settings");
+  await expect(main(page).getByText("No watch folders configured")).toBeVisible();
+
+  await main(page).getByRole("button", { name: "Add Folder" }).click();
+
+  await expect(main(page).getByTestId("watch-folder")).toContainText("C:/Users/test/Inbox");
+  expect(tauri.callsTo("add_watch_folder")).toEqual([{ folderPath: "C:/Users/test/Inbox" }]);
+  expect(tauri.callsTo("update_settings")).toEqual([
+    { updates: { watch_folders: [{ path: "C:/Users/test/Inbox", enabled: true }] } },
+  ]);
+});
+
+test("the sidebar theme button saves and applies the next theme", async ({ page, tauri }) => {
+  await page.goto("/library");
+  const theme = page.getByTitle("Theme");
+  await expect(theme).toHaveText("System");
+
+  await theme.click();
+  await expect(theme).toHaveText("Light");
+  await theme.click();
+  await expect(theme).toHaveText("Dark");
+
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(tauri.callsTo("update_settings")).toEqual([
+    { updates: { theme: "light" } },
+    { updates: { theme: "dark" } },
+  ]);
+});
