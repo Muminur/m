@@ -298,7 +298,7 @@ workers/
 
 ## CI / CD
 
-**CI** (`.github/workflows/ci.yml`) runs on pushes to `master`, `develop`, and milestone branches, on pull requests to `master` and `develop`, and as part of every release:
+**CI** (`.github/workflows/ci.yml`) runs on pushes to `master` and `develop`, on pull requests to `master` and `develop`, and as part of every release:
 
 | Job                   | Runner           | Runs                                                                                                             |
 | --------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |

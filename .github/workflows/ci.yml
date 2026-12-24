@@ -2,8 +2,7 @@ name: CI
 
 on:
   push:
-    # "milestone*/**" is temporary: each push of a milestone branch gets a macOS build.
-    branches: [master, develop, "milestone*/**"]
+    branches: [master, develop]
   pull_request:
     branches: [master, develop]
   # Lets the release workflow reuse these checks.
@@ -12,7 +11,7 @@ on:
 permissions:
   contents: read
 
-# A newer run of a pull request or feature branch cancels the older one. Each run
+# A newer run of a pull request cancels the older one. Each run
 # on master, develop or a tag (the release workflow calls this one) gets a group of
 # its own (its run id), so it is never cancelled: a shared group would still drop a
 # queued run when a newer one arrives.
