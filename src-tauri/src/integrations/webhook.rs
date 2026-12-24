@@ -12,6 +12,12 @@ type HmacSha256 = Hmac<Sha256>;
 /// Longest wait for the name lookup. The connection has its own limit.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Longest a delivery may take, from connecting to the end of the answer.
+const DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How much of an error answer is read for the error message.
+const ERROR_BODY_LIMIT: usize = 4 * 1024;
+
 /// Configuration for outgoing webhooks.
 pub struct WebhookConfig {
     pub url: String,
@@ -81,6 +87,9 @@ fn blocked_ipv4_class(ip: Ipv4Addr) -> Option<&'static str> {
     } else if ip.octets()[0] == 0 {
         // 0.0.0.0/8, "this network".
         Some("unspecified")
+    } else if matches!(ip.octets(), [100, 64..=127, ..]) {
+        // 100.64.0.0/10, used behind carrier-grade NAT and by overlay networks.
+        Some("shared address space")
     } else {
         None
     }
@@ -216,7 +225,15 @@ where
         _ => None,
     };
 
-    deliver(destination, event, body_bytes, signature, guard).await
+    deliver(
+        destination,
+        event,
+        body_bytes,
+        signature,
+        guard,
+        DELIVERY_TIMEOUT,
+    )
+    .await
 }
 
 /// A webhook URL that passed every check, with the addresses its host name may
@@ -272,6 +289,7 @@ async fn deliver(
     body: Vec<u8>,
     signature: Option<String>,
     guard: &NetworkGuard,
+    timeout: Duration,
 ) -> Result<(), AppError> {
     let Destination { url, addresses } = destination;
     let guard = guard.without_redirects(url.domain().map(|name| (name, addresses.as_slice())))?;
@@ -279,6 +297,7 @@ async fn deliver(
     let mut req = guard
         .client()
         .post(url)
+        .timeout(timeout)
         .header("Content-Type", "application/json")
         .header("X-Webhook-Event", event);
 
@@ -300,7 +319,7 @@ async fn deliver(
     }
 
     if !status.is_success() {
-        let error_text = resp.text().await.unwrap_or_default();
+        let error_text = start_of_body(resp).await;
         return Err(AppError::IntegrationError {
             code: IntegrationErrorCode::ApiError,
             message: format!("Webhook returned error ({}): {}", status, error_text),
@@ -308,6 +327,21 @@ async fn deliver(
     }
 
     Ok(())
+}
+
+/// The first [`ERROR_BODY_LIMIT`] bytes of an answer. The rest is left unread,
+/// so an endpoint cannot make the app take in an endless error page.
+async fn start_of_body(mut response: reqwest::Response) -> String {
+    let mut body = Vec::new();
+    // Stops at the limit, at the end, or where the answer breaks off.
+    while body.len() < ERROR_BODY_LIMIT {
+        let Ok(Some(chunk)) = response.chunk().await else {
+            break;
+        };
+        let room = ERROR_BODY_LIMIT - body.len();
+        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    }
+    String::from_utf8_lossy(&body).into_owned()
 }
 
 #[cfg(test)]
@@ -396,6 +430,42 @@ mod tests {
         (address, requests)
     }
 
+    /// A local server that reads a request, sends `reply` and then says nothing
+    /// more, leaving the connection open.
+    async fn stalling_server(reply: String) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                read_request(&mut stream).await;
+                let _ = stream.write_all(reply.as_bytes()).await;
+                std::future::pending::<()>().await;
+            }
+        });
+        address
+    }
+
+    /// Deliver to a local endpoint. Fails the test, instead of hanging it, when
+    /// the delivery never comes back.
+    async fn deliver_to(endpoint: SocketAddr, timeout: Duration) -> Result<(), AppError> {
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+        let destination = Destination {
+            url: hook(&format!("http://{endpoint}/hook")),
+            addresses: Vec::new(),
+        };
+        let delivery = deliver(
+            destination,
+            "transcript.completed",
+            b"{}".to_vec(),
+            None,
+            &guard,
+            timeout,
+        );
+        tokio::time::timeout(Duration::from_secs(10), delivery)
+            .await
+            .expect("the delivery never came back")
+    }
+
     #[test]
     fn signature_matches_the_rfc_4231_vector() {
         assert_eq!(
@@ -421,6 +491,22 @@ mod tests {
             "fec0::1",
         ] {
             assert_internal(address).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_shared_address_space_destinations() {
+        for address in [
+            "100.64.0.1",
+            "100.100.100.100",
+            "100.127.255.255",
+            "::ffff:100.64.0.1",
+        ] {
+            assert_internal(address).await;
+        }
+        // Only 100.64.0.0/10: what surrounds it is public.
+        for url in ["https://100.63.255.255/", "https://100.128.0.0/"] {
+            assert!(validate_webhook_url(url).is_ok(), "{url} was refused");
         }
     }
 
@@ -640,6 +726,7 @@ mod tests {
             b"{}".to_vec(),
             Some("abc".into()),
             &guard,
+            DELIVERY_TIMEOUT,
         )
         .await;
 
@@ -652,6 +739,44 @@ mod tests {
             error.to_string().contains("Redirects are not followed"),
             "{error}"
         );
+    }
+
+    #[tokio::test]
+    async fn delivery_gives_up_on_an_endpoint_that_does_not_answer() {
+        let endpoint = stalling_server(String::new()).await;
+
+        let result = deliver_to(endpoint, Duration::from_millis(500)).await;
+
+        assert!(
+            matches!(
+                result,
+                Err(AppError::NetworkError {
+                    code: NetworkErrorCode::Timeout,
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_start_of_an_error_answer_is_read() {
+        // The answer claims ten megabytes, sends a little of it and stalls:
+        // waiting for more than the limit would last until the timeout.
+        let answer = format!(
+            "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 10485760\r\n\r\n{}",
+            "x".repeat(2 * ERROR_BODY_LIMIT)
+        );
+        let endpoint = stalling_server(answer).await;
+
+        let result = deliver_to(endpoint, DELIVERY_TIMEOUT).await;
+
+        let message = result.unwrap_err().to_string();
+        assert!(
+            message.contains("500 Internal Server Error"),
+            "{message:.200}"
+        );
+        assert_eq!(message.matches('x').count(), ERROR_BODY_LIMIT);
     }
 
     #[tokio::test]
@@ -675,6 +800,7 @@ mod tests {
             body,
             Some(signature.clone()),
             &guard,
+            DELIVERY_TIMEOUT,
         )
         .await
         .unwrap();
