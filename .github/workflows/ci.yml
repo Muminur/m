@@ -13,11 +13,12 @@ permissions:
   contents: read
 
 # A newer run of a pull request or feature branch cancels the older one. Each run
-# on master or develop gets a group of its own (its run id), so it is never
-# cancelled: a shared group would still drop a queued run when a newer one arrives.
+# on master, develop or a tag (the release workflow calls this one) gets a group of
+# its own (its run id), so it is never cancelled: a shared group would still drop a
+# queued run when a newer one arrives.
 # The "ci-" prefix keeps this group apart from any group of a calling workflow.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop') && github.run_id || github.ref }}
+  group: ci-${{ github.workflow }}-${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref_type == 'tag') && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
