@@ -168,6 +168,35 @@ describe("autoTranslate", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("translate_transcript", expect.anything());
   });
 
+  it("believes the backend over the browser about offline translation", async () => {
+    runningOn(MAC_AGENT);
+    currentSettings = { autoTranslate: true, autoTranslateTargetLang: "ben_Beng" };
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_platform_support") {
+        return Promise.resolve({
+          os: "linux",
+          transcription: false,
+          translation: false,
+          secureStorage: false,
+        });
+      }
+      if (cmd === "get_transcript") return Promise.resolve({ transcript: { language: "en" } });
+      if (cmd === "list_translation_models")
+        return Promise.resolve([{ id: "nllb", isDownloaded: true }]);
+      return Promise.resolve([]);
+    });
+    await loadModule();
+    await fireComplete("tx1");
+    await fireComplete("tx2");
+
+    expect(invokeMock).not.toHaveBeenCalledWith("translate_transcript", expect.anything());
+    expect(toastWarning).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("only available on macOS"),
+      { duration: 8000 }
+    );
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
   it("shows a toast when the translation fails", async () => {
     currentSettings = { autoTranslate: true, autoTranslateTargetLang: "ben_Beng" };
     invokeMock.mockImplementation((cmd: string) => {

@@ -21,7 +21,8 @@
     "load_more": "Meer laden",
     "load_more_failed": "Laden van meer transcripties mislukt: {{error}}",
     "delete_confirm_title": "Definitief verwijderen",
-    "delete_confirm_message": "Dit transcript definitief verwijderen? Dit kan niet ongedaan worden gemaakt."
+    "delete_confirm_message": "Dit transcript definitief verwijderen? Dit kan niet ongedaan worden gemaakt.",
+    "empty_hint_record": "Start een opname"
   },
   "recording": {
     "start": "Opname starten",
@@ -37,7 +38,10 @@
   },
   "floating": {
     "start_failed": "Starten mislukt",
-    "stop_failed": "Stoppen mislukt"
+    "stop_failed": "Stoppen mislukt",
+    "start": "Opname starten",
+    "stop": "Opname stoppen",
+    "stop_and_transcribe": "Opname stoppen en transcriberen"
   },
   "models": {
     "download": "Downloaden",
@@ -190,7 +194,8 @@
     "secret_placeholder": "Optioneel ondertekeningsgeheim",
     "save_secret": "Geheim opslaan",
     "fire_webhook": "Webhook uitvoeren",
-    "test_webhook_hint": "Webhook testen (niet beschikbaar in deze versie)"
+    "test_webhook_hint": "Webhook testen (niet beschikbaar in deze versie)",
+    "sending_unavailable": "Een transcript naar Notion, Obsidian of een webhook sturen is in deze versie niet beschikbaar."
   },
   "watch_folders": {
     "title": "Gecontroleerde mappen",
@@ -303,5 +308,25 @@
     "pause": "Pauzeren",
     "audio_unavailable": "Het audiobestand kan niet worden geladen. Mogelijk is het verplaatst of verwijderd, of is het niet leesbaar.",
     "waveform_unavailable": "Voor dit bestand kan geen golfvorm worden getekend. Afspelen werkt nog wel."
+  },
+  "platform": {
+    "no_transcription": "Transcriberen is in deze versie niet beschikbaar op {{os}}.",
+    "no_translation": "Offline vertalen is in deze versie niet beschikbaar op {{os}}.",
+    "no_secure_storage": "Sleutels opslaan is in deze versie niet beschikbaar op {{os}}.",
+    "audio_saved": "De audio is opgeslagen. Transcriberen is in deze versie niet beschikbaar op {{os}}.",
+    "watch_folders_unavailable": "Gecontroleerde mappen kunnen in deze versie niet transcriberen op {{os}}.",
+    "watch_file_skipped": "{{file}} is niet getranscribeerd. Gecontroleerde mappen kunnen in deze versie niet transcriberen op {{os}}.",
+    "youtube_downloaded": "{{title}} is gedownload. Transcriberen is in deze versie niet beschikbaar op {{os}}."
+  },
+  "youtube": {
+    "check_failed": "De benodigdheden voor de YouTube-import konden niet worden gecontroleerd.",
+    "checking": "yt-dlp en ffmpeg controleren…",
+    "requires": "De YouTube-import vereist {{tools}}. Installeer de ontbrekende programma's en zet ze in het PATH.",
+    "both_tools": "yt-dlp en ffmpeg",
+    "update": "Werk yt-dlp bij naar {{version}} of nieuwer.",
+    "update_and_ffmpeg": "Werk yt-dlp bij naar {{version}} of nieuwer en installeer ffmpeg.",
+    "current_version": "een actuele versie",
+    "brew_hint": "Op macOS: brew install yt-dlp ffmpeg",
+    "path_hint": "yt-dlp en ffmpeg moeten geïnstalleerd zijn en in het PATH staan."
   }
 }

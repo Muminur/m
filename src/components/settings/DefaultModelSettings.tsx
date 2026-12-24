@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useModelStore } from "@/stores/modelStore";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
 /**
  * Lets the user pick which downloaded model should be used by default for
@@ -12,6 +13,7 @@ import { useModelStore } from "@/stores/modelStore";
  */
 export function DefaultModelSettings() {
   const { models, loadModels } = useModelStore();
+  const unavailable = useUnavailableReason("transcription");
 
   useEffect(() => {
     if (models.length === 0) {
@@ -35,13 +37,17 @@ export function DefaultModelSettings() {
       {downloaded.length === 0 ? (
         <div className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
           <p>No models downloaded yet.</p>
-          <p className="mt-2">
-            <Link to="/models" className="text-primary underline">
-              Open Models →
-            </Link>{" "}
-            to download one. We recommend <span className="font-mono">base.en</span> or{" "}
-            <span className="font-mono">small.en</span> for English-only audio.
-          </p>
+          {unavailable ? (
+            <p className="mt-2">{unavailable}</p>
+          ) : (
+            <p className="mt-2">
+              <Link to="/models" className="text-primary underline">
+                Open Models →
+              </Link>{" "}
+              to download one. We recommend <span className="font-mono">base.en</span> or{" "}
+              <span className="font-mono">small.en</span> for English-only audio.
+            </p>
+          )}
         </div>
       ) : (
         <div className="space-y-2">

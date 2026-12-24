@@ -21,7 +21,8 @@
     "load_more": "Mehr laden",
     "load_more_failed": "Weitere Transkriptionen konnten nicht geladen werden: {{error}}",
     "delete_confirm_title": "Endgültig löschen",
-    "delete_confirm_message": "Dieses Transkript endgültig löschen? Dies kann nicht rückgängig gemacht werden."
+    "delete_confirm_message": "Dieses Transkript endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
+    "empty_hint_record": "Aufnahme starten"
   },
   "recording": {
     "start": "Aufnahme starten",
@@ -37,7 +38,10 @@
   },
   "floating": {
     "start_failed": "Start fehlgeschlagen",
-    "stop_failed": "Stopp fehlgeschlagen"
+    "stop_failed": "Stopp fehlgeschlagen",
+    "start": "Aufnahme starten",
+    "stop": "Aufnahme stoppen",
+    "stop_and_transcribe": "Aufnahme stoppen und transkribieren"
   },
   "models": {
     "download": "Herunterladen",
@@ -190,7 +194,8 @@
     "secret_placeholder": "Optionales Signiergeheimnis",
     "save_secret": "Geheimnis speichern",
     "fire_webhook": "Webhook auslösen",
-    "test_webhook_hint": "Webhook testen (in dieser Version nicht verfügbar)"
+    "test_webhook_hint": "Webhook testen (in dieser Version nicht verfügbar)",
+    "sending_unavailable": "Das Senden eines Transkripts an Notion, Obsidian oder einen Webhook ist in dieser Version nicht verfügbar."
   },
   "watch_folders": {
     "title": "Überwachte Ordner",
@@ -303,5 +308,25 @@
     "pause": "Pausieren",
     "audio_unavailable": "Die Audiodatei konnte nicht geladen werden. Möglicherweise wurde sie verschoben oder gelöscht, oder sie ist nicht lesbar.",
     "waveform_unavailable": "Für diese Datei kann keine Wellenform gezeichnet werden. Die Wiedergabe funktioniert weiterhin."
+  },
+  "platform": {
+    "no_transcription": "Die Transkription ist in dieser Version unter {{os}} nicht verfügbar.",
+    "no_translation": "Die Offline-Übersetzung ist in dieser Version unter {{os}} nicht verfügbar.",
+    "no_secure_storage": "Das Speichern von Schlüsseln ist in dieser Version unter {{os}} nicht verfügbar.",
+    "audio_saved": "Der Ton wurde gespeichert. Die Transkription ist in dieser Version unter {{os}} nicht verfügbar.",
+    "watch_folders_unavailable": "Überwachte Ordner können in dieser Version unter {{os}} nicht transkribieren.",
+    "watch_file_skipped": "{{file}} wurde nicht transkribiert. Überwachte Ordner können in dieser Version unter {{os}} nicht transkribieren.",
+    "youtube_downloaded": "{{title}} wurde heruntergeladen. Die Transkription ist in dieser Version unter {{os}} nicht verfügbar."
+  },
+  "youtube": {
+    "check_failed": "Die Voraussetzungen für den YouTube-Import konnten nicht geprüft werden.",
+    "checking": "yt-dlp und ffmpeg werden geprüft…",
+    "requires": "Der YouTube-Import benötigt {{tools}}. Installieren Sie die fehlenden Programme und nehmen Sie sie in den PATH auf.",
+    "both_tools": "yt-dlp und ffmpeg",
+    "update": "Aktualisieren Sie yt-dlp auf {{version}} oder neuer.",
+    "update_and_ffmpeg": "Aktualisieren Sie yt-dlp auf {{version}} oder neuer und installieren Sie ffmpeg.",
+    "current_version": "eine aktuelle Version",
+    "brew_hint": "Unter macOS: brew install yt-dlp ffmpeg",
+    "path_hint": "yt-dlp und ffmpeg müssen installiert sein und im PATH liegen."
   }
 }

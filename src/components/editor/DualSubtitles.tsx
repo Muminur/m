@@ -1,4 +1,4 @@
-import { memo, useState, useMemo, useCallback, useEffect } from "react";
+import { memo, useState, useMemo, useCallback, useEffect, useId } from "react";
 import { Loader2, Copy, AlertCircle, Languages } from "lucide-react";
 import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
@@ -6,6 +6,8 @@ import type { Segment } from "@/lib/types";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { TRANSLATION_LANGUAGES } from "../../constants/translationLanguages";
 import { useTranslationStore } from "../../stores";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
 interface DualSubtitlesProps {
   transcriptId: string;
@@ -56,6 +58,8 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
   const configuredTarget = useSettingsStore((state) => state.settings?.autoTranslateTargetLang);
   const [targetLang, setTargetLang] = useState(configuredTarget ?? TRANSLATION_LANGUAGES[0].value);
   const { translations, isTranslating, error, translate, loadCached } = useTranslationStore();
+  const unavailable = useUnavailableReason("translation");
+  const noticeId = useId();
 
   // Load any persisted translations for the current target language so the
   // Translated view shows cached results immediately, without waiting for the
@@ -114,6 +118,8 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {unavailable && <PlatformNotice id={noticeId} reason={unavailable} />}
+
       {/* Controls */}
       <div className="flex flex-none items-center gap-2">
         <Languages className="h-4 w-4 text-muted-foreground" />
@@ -130,7 +136,8 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
         </select>
         <button
           onClick={handleTranslate}
-          disabled={isTranslating || segments.length === 0}
+          disabled={isTranslating || segments.length === 0 || !!unavailable}
+          aria-describedby={unavailable ? noticeId : undefined}
           className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {isTranslating ? (

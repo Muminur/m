@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { listen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -17,6 +17,7 @@ import {
   startTranscriptionInBackground,
 } from "@/lib/autoTranscribe";
 import { PerformanceBar } from "@/components/transcription/PerformanceBar";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 import { FindReplace, type FindMatch } from "@/components/editor/FindReplace";
 import { Waveform, type WaveformHandle } from "@/components/editor/Waveform";
 import { TranscriptView } from "@/components/editor/TranscriptView";
@@ -539,6 +540,8 @@ function TranscriptionStatus({
   compact: boolean;
 }) {
   const { t } = useTranslation();
+  const unavailable = useUnavailableReason("transcription");
+  const reasonId = useId();
   // The refs stop a second click that arrives before the button is disabled.
   const isStartingRef = useRef(false);
   const isCancellingRef = useRef(false);
@@ -602,7 +605,8 @@ function TranscriptionStatus({
     <button
       type="button"
       onClick={() => void start()}
-      disabled={isStarting}
+      disabled={isStarting || !!unavailable}
+      aria-describedby={unavailable ? reasonId : undefined}
       className="flex-none rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
     >
       {t("transcript.transcribe")}
@@ -649,6 +653,11 @@ function TranscriptionStatus({
           </div>
         )}
         {action}
+        {!job && unavailable && (
+          <p id={reasonId} className="text-xs">
+            {unavailable}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -1,8 +1,10 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useId } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Key, Check, Trash2, Search, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatError } from "@/lib/formatError";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
 interface ProviderKeyConfig {
   service: string;
@@ -24,6 +26,9 @@ export function ApiKeySettings() {
   const [saving, setSaving] = useState<string | null>(null);
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [ollamaLoading, setOllamaLoading] = useState(false);
+  const unavailable = useUnavailableReason("secureStorage");
+  const noticeId = useId();
+  const ruledOutBy = unavailable ? noticeId : undefined;
 
   const checkKeyStatus = useCallback(async () => {
     const status: Record<string, boolean> = {};
@@ -95,10 +100,14 @@ export function ApiKeySettings() {
         <Key className="h-5 w-5" />
         <h2 className="text-base font-semibold">API Keys</h2>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Keys are stored in your system keychain and sent only to the provider you choose when you
-        use its online features.
-      </p>
+      {unavailable ? (
+        <PlatformNotice id={noticeId} reason={unavailable} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Keys are stored in your system keychain and sent only to the provider you choose when you
+          use its online features.
+        </p>
+      )}
 
       <div className="space-y-3">
         {PROVIDERS.map((provider) => (
@@ -127,11 +136,16 @@ export function ApiKeySettings() {
                     ? "Key configured (enter new to replace)"
                     : provider.placeholder
                 }
-                className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+                disabled={!!unavailable}
+                aria-describedby={ruledOutBy}
+                className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
               />
               <button
                 onClick={() => handleSave(provider.service)}
-                disabled={!keyInputs[provider.service] || saving === provider.service}
+                disabled={
+                  !keyInputs[provider.service] || saving === provider.service || !!unavailable
+                }
+                aria-describedby={ruledOutBy}
                 className="rounded-md bg-primary text-primary-foreground px-3 py-1.5 text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
               >
                 {saving === provider.service ? (

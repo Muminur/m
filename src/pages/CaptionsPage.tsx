@@ -1,4 +1,7 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
 /**
  * There is no inference provider for live captions, so the page offers no
@@ -7,6 +10,8 @@ import { useTranslation } from "react-i18next";
  */
 export default function CaptionsPage() {
   const { t } = useTranslation();
+  const unavailable = useUnavailableReason("transcription");
+  const noticeId = useId();
 
   return (
     <div className="flex flex-col h-full overflow-auto">
@@ -15,7 +20,11 @@ export default function CaptionsPage() {
         <p className="text-sm text-muted-foreground">{t("captions.subtitle")}</p>
       </div>
       <div className="flex-1 px-6 py-6 max-w-xl">
-        <p className="text-sm text-muted-foreground">{t("captions.unavailable_hint")}</p>
+        {unavailable ? (
+          <PlatformNotice id={noticeId} reason={unavailable} />
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("captions.unavailable_hint")}</p>
+        )}
       </div>
     </div>
   );

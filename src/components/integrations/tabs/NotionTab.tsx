@@ -33,6 +33,7 @@ export function NotionTab({
   clearStatus,
   setSaving,
   setTesting,
+  secretsRuledOutBy,
 }: TabSharedProps) {
   const { t } = useTranslation();
   const [notionApiKey, setNotionApiKey] = useState("");
@@ -91,18 +92,23 @@ export function NotionTab({
     <>
       <div className="space-y-1.5">
         <label className="text-sm font-medium">{t("integrations.step_api_key")}</label>
-        <p className="text-xs text-muted-foreground">{t("integrations.keychain_hint")}</p>
+        {!secretsRuledOutBy && (
+          <p className="text-xs text-muted-foreground">{t("integrations.keychain_hint")}</p>
+        )}
         <div className="flex gap-2">
           <input
             type="password"
             value={notionApiKey}
             onChange={(e) => setNotionApiKey(e.target.value)}
             placeholder="ntn_..."
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+            disabled={!!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
+            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
           />
           <button
             onClick={handleSaveNotionKey}
-            disabled={!notionApiKey.trim() || isLoading}
+            disabled={!notionApiKey.trim() || isLoading || !!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("integrations.save_key")}

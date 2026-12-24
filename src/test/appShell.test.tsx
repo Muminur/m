@@ -208,6 +208,15 @@ describe("App shell", () => {
     }
   });
 
+  it("asks what the platform supports once, under StrictMode too", async () => {
+    await renderApp("/library", { strict: true });
+    await goTo("/recording");
+
+    expect(
+      invokeMock.mock.calls.filter(([command]) => command === "get_platform_support")
+    ).toHaveLength(1);
+  });
+
   it("logs a tray listener that could not be registered", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     listenMock.mockImplementation((event: string, handler: Handler) =>

@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import { DEFAULT_PARAMS } from "@/components/transcription/transcriptionParams";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { osName, usePlatformStore } from "@/stores/platformStore";
 import type { AppSettings, WhisperModel } from "./types";
 import { formatError } from "./formatError";
 import { isTranscriptionBusyError, transcriptionErrorToastId } from "./transcriptionErrors";
@@ -74,6 +75,8 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 /** Busy starts in a row, for the backoff. */
 let busyAttempts = 0;
 let earlyTerminals = new Map<string, EarlyTerminal>();
+/** Whether the user has been told that watched files cannot be transcribed. */
+let noEngineReported = false;
 
 /**
  * Mount the watch-folder event bridge. Multiple callers share one set of
@@ -142,7 +145,7 @@ function teardown() {
   busyAttempts = 0;
 }
 
-function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
+async function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
   const payload = normalizeDetectedEvent(event.payload);
   if (!payload) {
     console.error("[watchFolder] ignored malformed detection event:", event.payload);
@@ -153,6 +156,15 @@ function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
     return;
   }
 
+  // A file can be detected before it is known what this build can do.
+  await usePlatformStore.getState().load();
+  const { transcription, os } = usePlatformStore.getState();
+  if (!transcription) {
+    reportNoEngine(payload, osName(os));
+    return;
+  }
+  if (consumers === 0) return;
+
   const key = normalizePath(payload.filePath);
   if (queuedPaths.has(key)) return;
 
@@ -160,6 +172,15 @@ function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
   queue.push({ ...payload, key });
   void updateWatchEvent(payload.eventId, "queued");
   void processNext();
+}
+
+/** Without a speech engine nothing is queued; say so once, not per file. */
+function reportNoEngine(file: WatchFileDetectedEvent, os: string) {
+  if (noEngineReported) return;
+  noEngineReported = true;
+  toast.info(i18n.t("platform.watch_file_skipped", { file: displayName(file), os }), {
+    duration: 10_000,
+  });
 }
 
 /** Try the next file again later; a job ending brings it forward. */

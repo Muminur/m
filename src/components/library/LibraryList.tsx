@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useRef, memo } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useLibraryStore } from "@/stores/libraryStore";
+import { usePlatformStore } from "@/stores/platformStore";
 import { useTranslation } from "react-i18next";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -25,6 +26,7 @@ export function LibraryList() {
   // Opening a row keeps the query string, so the current view stays selected.
   const { search } = useLocation();
   const { t } = useTranslation();
+  const canTranscribe = usePlatformStore((s) => s.transcription);
   const transcripts = useLibraryStore((s) => s.transcripts);
   const total = useLibraryStore((s) => s.total);
   const loadMore = useLibraryStore((s) => s.loadMore);
@@ -102,7 +104,10 @@ export function LibraryList() {
       <div className="flex flex-col items-center justify-center h-full gap-3 text-muted-foreground">
         <FileText size={48} strokeWidth={1} />
         <p className="text-sm">{t("library.empty")}</p>
-        <p className="text-xs">{t("library.empty_hint")}</p>
+        {/* A file cannot be turned into a transcript without the engine. */}
+        <p className="text-xs">
+          {t(canTranscribe ? "library.empty_hint" : "library.empty_hint_record")}
+        </p>
       </div>
     );
   }

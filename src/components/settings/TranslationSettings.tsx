@@ -1,9 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { Download, Trash2, CheckCircle } from "lucide-react";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTranslationModelStore } from "@/stores/translationModelStore";
 import { TRANSLATION_LANGUAGES } from "@/constants/translationLanguages";
 import { formatError } from "@/lib/formatError";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
 /**
  * Translation settings: auto-translate toggle + fixed target-language, plus a
@@ -17,6 +19,9 @@ export function TranslationSettings() {
   const { settings, updateSettings } = useSettingsStore();
   const { models, downloadProgress, error, loadModels, downloadModel, deleteModel } =
     useTranslationModelStore();
+  const unavailable = useUnavailableReason("translation");
+  const noticeId = useId();
+  const ruledOutBy = unavailable ? noticeId : undefined;
 
   useEffect(() => {
     loadModels();
@@ -35,12 +40,17 @@ export function TranslationSettings() {
         </p>
       </div>
 
+      {unavailable && <PlatformNotice id={noticeId} reason={unavailable} />}
+
       {/* Auto-translate toggle */}
       <label className="flex items-center gap-2 cursor-pointer">
         <input
           type="checkbox"
           className="accent-primary"
           checked={autoTranslate}
+          // Switched on elsewhere, it can still be switched off here.
+          disabled={!!unavailable && !autoTranslate}
+          aria-describedby={ruledOutBy}
           onChange={(e) => {
             void updateSettings({
               autoTranslate: e.target.checked,
@@ -59,7 +69,8 @@ export function TranslationSettings() {
         <select
           className="flex-1 text-sm bg-background border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
           value={targetLang}
-          disabled={!autoTranslate}
+          disabled={!autoTranslate || !!unavailable}
+          aria-describedby={ruledOutBy}
           onChange={(e) => {
             void updateSettings({ autoTranslateTargetLang: e.target.value }).catch((error) => {
               console.error("Failed to update translation target:", formatError(error));
@@ -116,7 +127,9 @@ export function TranslationSettings() {
                       <button
                         type="button"
                         onClick={() => downloadModel(m.id)}
-                        className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors font-medium flex-none"
+                        disabled={!!unavailable}
+                        aria-describedby={ruledOutBy}
+                        className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors font-medium flex-none disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Download size={12} />
                         Download

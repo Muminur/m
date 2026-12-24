@@ -6,6 +6,7 @@ import { formatError } from "./formatError";
 import { isTranscriptionBusyError, transcriptionErrorToastId } from "./transcriptionErrors";
 import { useTranscriptStore } from "@/stores/transcriptStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
+import { osName, usePlatformStore } from "@/stores/platformStore";
 import { isFileJobActive, useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
 import i18n from "@/i18n";
 
@@ -53,7 +54,9 @@ export type BackgroundTranscriptionStart =
   | { status: "queued" }
   /** Not started and not retried; the user has been told and offered a retry. */
   | { status: "failed"; error: string }
-  | { status: "cancelled" };
+  | { status: "cancelled" }
+  /** Not tried: this build has no speech engine. The user has been told. */
+  | { status: "unavailable" };
 
 interface Request {
   audioPath: string;
@@ -121,12 +124,14 @@ export function hasWaitingTranscriptions(): boolean {
 /**
  * Transcribe an existing transcript's audio in the background, waiting for the
  * transcription slot if another job holds it. Resolves once it is known whether
- * the job started, is queued or cannot start; never rejects.
+ * the job started, is queued or cannot start; never rejects. On a build without
+ * a speech engine nothing is tried.
  */
 export function startTranscriptionInBackground(
   audioPath: string,
   existingTranscriptId: string
 ): Promise<BackgroundTranscriptionStart> {
+  if (!usePlatformStore.getState().transcription) return Promise.resolve(announceNoEngine());
   const queued = waiting.find(
     (request) => request.transcriptId === existingTranscriptId && !request.cancelled
   );
@@ -201,6 +206,13 @@ async function startNext(): Promise<void> {
 async function attempt(request: Request): Promise<Attempt> {
   try {
     request.release = await request.listening;
+    // A recording can stop before it is known what this build can do.
+    await usePlatformStore.getState().load();
+    if (!usePlatformStore.getState().transcription) {
+      dequeue(request);
+      request.settle(announceNoEngine());
+      return "gone";
+    }
     const model = await pickDefaultModel();
     // A cancel meanwhile has already taken it out of the line.
     if (request.cancelled) return "gone";
@@ -297,6 +309,16 @@ function giveUp(request: Request, error: string, message: string, duration: numb
     },
   });
   request.settle({ status: "failed", error });
+}
+
+/**
+ * Say that a recording is kept but cannot be transcribed here. Not an error,
+ * and one toast however many recordings there are.
+ */
+function announceNoEngine(): BackgroundTranscriptionStart {
+  const os = osName(usePlatformStore.getState().os);
+  toast.info(i18n.t("platform.audio_saved", { os }), { id: "no-speech-engine", duration: 8000 });
+  return { status: "unavailable" };
 }
 
 function dropCancelled(request: Request) {

@@ -21,7 +21,8 @@
     "load_more": "Load more",
     "load_more_failed": "Could not load more transcripts: {{error}}",
     "delete_confirm_title": "Delete permanently",
-    "delete_confirm_message": "Permanently delete this transcript? This cannot be undone."
+    "delete_confirm_message": "Permanently delete this transcript? This cannot be undone.",
+    "empty_hint_record": "Start a recording"
   },
   "recording": {
     "start": "Start Recording",
@@ -37,7 +38,10 @@
   },
   "floating": {
     "start_failed": "Start failed",
-    "stop_failed": "Stop failed"
+    "stop_failed": "Stop failed",
+    "start": "Start recording",
+    "stop": "Stop recording",
+    "stop_and_transcribe": "Stop recording and transcribe"
   },
   "models": {
     "download": "Download",
@@ -190,7 +194,8 @@
     "secret_placeholder": "Optional signing secret",
     "save_secret": "Save Secret",
     "fire_webhook": "Fire Webhook",
-    "test_webhook_hint": "Test Webhook (not available in this version)"
+    "test_webhook_hint": "Test Webhook (not available in this version)",
+    "sending_unavailable": "Sending a transcript to Notion, Obsidian or a webhook is not available in this version."
   },
   "watch_folders": {
     "title": "Watch Folders",
@@ -303,5 +308,25 @@
     "pause": "Pause",
     "audio_unavailable": "The audio file could not be loaded. It may have been moved or deleted, or it cannot be read.",
     "waveform_unavailable": "The waveform cannot be drawn for this file. Playback still works."
+  },
+  "platform": {
+    "no_transcription": "Transcription is not available on {{os}} in this version.",
+    "no_translation": "Offline translation is not available on {{os}} in this version.",
+    "no_secure_storage": "Saving keys is not available on {{os}} in this version.",
+    "audio_saved": "The audio was saved. Transcription is not available on {{os}} in this version.",
+    "watch_folders_unavailable": "Watch folders cannot transcribe on {{os}} in this version.",
+    "watch_file_skipped": "{{file}} was not transcribed. Watch folders cannot transcribe on {{os}} in this version.",
+    "youtube_downloaded": "Downloaded {{title}}. Transcription is not available on {{os}} in this version."
+  },
+  "youtube": {
+    "check_failed": "Could not check YouTube import dependencies.",
+    "checking": "Checking yt-dlp and ffmpeg…",
+    "requires": "YouTube import requires {{tools}}. Install the missing tools and make them available on PATH.",
+    "both_tools": "yt-dlp and ffmpeg",
+    "update": "Update yt-dlp to {{version}} or newer.",
+    "update_and_ffmpeg": "Update yt-dlp to {{version}} or newer and install ffmpeg.",
+    "current_version": "a current version",
+    "brew_hint": "On macOS: brew install yt-dlp ffmpeg",
+    "path_hint": "yt-dlp and ffmpeg must be installed and on the PATH."
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Plus, Trash2, Eye, EyeOff } from "lucide-react";
@@ -8,6 +8,8 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { useModelStore } from "@/stores/modelStore";
 import { TRANSCRIPTION_LANGUAGES } from "@/constants/transcriptionLanguages";
 import { formatError } from "@/lib/formatError";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 import type { WatchFolderConfig } from "@/lib/types";
 
 /**
@@ -41,6 +43,8 @@ async function findUnwatched(paths: string[]): Promise<string[]> {
 
 export function WatchFolderSettings() {
   const { t } = useTranslation();
+  const unavailable = useUnavailableReason("watchFolders");
+  const noticeId = useId();
   const { settings, updateSettings } = useSettingsStore();
   const { models, loadModels } = useModelStore();
   const watchFolders = useMemo(() => settings?.watchFolders ?? [], [settings?.watchFolders]);
@@ -199,18 +203,22 @@ export function WatchFolderSettings() {
         </div>
         <button
           onClick={addFolder}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-md hover:opacity-90 transition-colors"
+          disabled={!!unavailable}
+          aria-describedby={unavailable ? noticeId : undefined}
+          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-md hover:opacity-90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Plus size={14} />
           {t("watch_folders.add")}
         </button>
       </div>
 
+      {unavailable && <PlatformNotice id={noticeId} reason={unavailable} />}
+
       {watchFolders.length === 0 ? (
         <div className="flex flex-col items-center py-8 text-muted-foreground">
           <FolderOpen size={32} className="mb-2 opacity-50" />
           <p className="text-sm">{t("watch_folders.empty")}</p>
-          <p className="text-xs mt-1">{t("watch_folders.empty_hint")}</p>
+          {!unavailable && <p className="text-xs mt-1">{t("watch_folders.empty_hint")}</p>}
         </div>
       ) : (
         <div className="space-y-3">

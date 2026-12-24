@@ -7,6 +7,7 @@ import {
   type YouTubeImportJob,
 } from "@/stores/transcriptionJobStore";
 import { useTranscriptStore } from "@/stores/transcriptStore";
+import { osName, usePlatformStore } from "@/stores/platformStore";
 import { transcriptionErrorToastId } from "./transcriptionErrors";
 import i18n from "@/i18n";
 
@@ -59,10 +60,20 @@ function announceImport(download: YouTubeImportJob | null, before: YouTubeImport
   if (!download || download.watched || download.status === before?.status) return;
 
   if (download.status === "done") {
-    toast.success(i18n.t("transcription_jobs.youtube_ready", { title: download.title }), {
-      duration: TOAST_MS,
-      action: openAction(i18n.t("transcription_jobs.open_transcribe"), "/transcribe"),
-    });
+    const { title } = download;
+    const { transcription, os } = usePlatformStore.getState();
+    // Without the engine there is nothing to do with the audio on that page.
+    toast.success(
+      transcription
+        ? i18n.t("transcription_jobs.youtube_ready", { title })
+        : i18n.t("platform.youtube_downloaded", { title, os: osName(os) }),
+      {
+        duration: TOAST_MS,
+        action: transcription
+          ? openAction(i18n.t("transcription_jobs.open_transcribe"), "/transcribe")
+          : undefined,
+      }
+    );
   } else if (download.status === "error") {
     toast.error(i18n.t("transcription_jobs.youtube_failed", { error: download.error }), {
       duration: TOAST_MS,

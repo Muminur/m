@@ -1,12 +1,16 @@
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo, useId } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Upload, FileAudio, AlertCircle, Loader2, Youtube } from "lucide-react";
 import { useModelStore } from "@/stores/modelStore";
 import { isFileJobActive, useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
+import { usePlatformStore, type PlatformOs } from "@/stores/platformStore";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 import { TranscriptionSettings } from "./TranscriptionSettings";
 import { DEFAULT_PARAMS, type TranscriptionParams } from "./transcriptionParams";
 
@@ -38,24 +42,35 @@ function isWma(filename: string): boolean {
   return getExtension(filename) === "wma";
 }
 
+/** Why YouTube import is not ready, with install help that fits the system. */
 function youtubeDependencyMessage(
+  t: TFunction,
+  os: PlatformOs | null,
   status: YouTubeImportStatus | null,
   checkFailed: boolean
 ): string | null {
-  if (checkFailed) return "Could not check YouTube import dependencies.";
-  if (status === null) return "Checking yt-dlp and ffmpeg…";
+  if (checkFailed) return t("youtube.check_failed");
+  if (status === null) return t("youtube.checking");
   if (status.available) return null;
 
+  // Homebrew exists only on macOS; elsewhere no installer command is assumed.
+  const withHint = (problem: string, elsewhere: string[] = []) =>
+    [problem, ...(os === "macos" ? [t("youtube.brew_hint")] : elsewhere)].join(" ");
+
   if (status.ytDlp.status === "outdated") {
-    const ffmpeg = status.ffmpegAvailable ? "" : " and install ffmpeg";
-    return `Update yt-dlp to ${status.ytDlp.minimum ?? "a current version"} or newer${ffmpeg}. On macOS: brew install yt-dlp ffmpeg`;
+    const version = status.ytDlp.minimum ?? t("youtube.current_version");
+    const update = status.ffmpegAvailable ? "youtube.update" : "youtube.update_and_ffmpeg";
+    return withHint(t(update, { version }), [t("youtube.path_hint")]);
   }
 
-  const missing = [
-    ...(status.ytDlp.status === "notFound" ? ["yt-dlp"] : []),
-    ...(!status.ffmpegAvailable ? ["ffmpeg"] : []),
-  ];
-  return `YouTube import requires ${missing.join(" and ")}. Install the missing tools and make them available on PATH. On macOS: brew install yt-dlp ffmpeg`;
+  const ytDlpMissing = status.ytDlp.status === "notFound";
+  const tools =
+    ytDlpMissing && !status.ffmpegAvailable
+      ? t("youtube.both_tools")
+      : ytDlpMissing
+        ? "yt-dlp"
+        : "ffmpeg";
+  return withHint(t("youtube.requires", { tools }));
 }
 
 export function DropZone({ onTranscriptionStart }: DropZoneProps) {
@@ -76,6 +91,12 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   const startFileJob = useTranscriptionJobStore((s) => s.startFileJob);
   const cancelFileJob = useTranscriptionJobStore((s) => s.cancelFileJob);
   const importYouTube = useTranscriptionJobStore((s) => s.importYouTube);
+
+  const os = usePlatformStore((s) => s.os);
+  const unavailable = useUnavailableReason("transcription");
+  const noticeId = useId();
+  /** Ties a control this build cannot serve to the notice that says why. */
+  const ruledOutBy = unavailable ? noticeId : undefined;
 
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -122,6 +143,8 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
 
   const applyFile = useCallback(
     (path: string, name: string) => {
+      // Read when a file arrives: the drag-and-drop listener stays registered.
+      if (!usePlatformStore.getState().transcription) return;
       setFileError(null);
       if (isWma(name)) {
         setFileError(
@@ -208,6 +231,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   );
 
   async function handleClick() {
+    if (unavailable) return;
     const result = await open({
       multiple: false,
       filters: [
@@ -241,7 +265,12 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
 
   const downloadedModels = useMemo(() => models.filter((m) => m.isDownloaded), [models]);
   const noModels = downloadedModels.length === 0;
-  const youtubeUnavailableMessage = youtubeDependencyMessage(youtubeStatus, youtubeStatusError);
+  const youtubeUnavailableMessage = youtubeDependencyMessage(
+    t,
+    os,
+    youtubeStatus,
+    youtubeStatusError
+  );
   const isImportingYt = youtubeImport?.status === "importing";
   const ytError = youtubeImport?.status === "error" ? youtubeImport.error : null;
   const isTranscribing = isFileJobActive(fileJob);
@@ -259,10 +288,14 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
       </div>
 
       <div className="flex-1 px-6 py-6 flex flex-col gap-6 max-w-2xl">
+        {unavailable && <PlatformNotice id={noticeId} reason={unavailable} />}
+
         {/* Drop area */}
         <div
           role="button"
           tabIndex={0}
+          aria-disabled={unavailable ? true : undefined}
+          aria-describedby={ruledOutBy}
           onClick={handleClick}
           onKeyDown={(e) => e.key === "Enter" && handleClick()}
           onDragEnter={handleDragEnter}
@@ -270,11 +303,13 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
           onDragOver={handleDragOver}
           onDrop={handleDrop}
           className={[
-            "rounded-xl border-2 border-dashed transition-colors cursor-pointer select-none",
+            "rounded-xl border-2 border-dashed transition-colors select-none",
             "flex flex-col items-center justify-center gap-3 py-12 px-6",
-            isDragging
-              ? "border-primary bg-primary/5"
-              : "border-border hover:border-primary/50 hover:bg-accent/30",
+            unavailable
+              ? "border-border cursor-not-allowed opacity-60"
+              : isDragging
+                ? "border-primary bg-primary/5 cursor-pointer"
+                : "border-border hover:border-primary/50 hover:bg-accent/30 cursor-pointer",
           ].join(" ")}
         >
           {selectedFile ? (
@@ -282,7 +317,9 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               <FileAudio size={36} strokeWidth={1} className="text-primary" />
               <div className="text-center">
                 <p className="text-sm font-medium text-foreground">{selectedFile.name}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Click to change file</p>
+                {!unavailable && (
+                  <p className="text-xs text-muted-foreground mt-0.5">Click to change file</p>
+                )}
               </div>
             </>
           ) : (
@@ -363,7 +400,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
           </div>
         )}
 
-        {noModels && (
+        {noModels && !unavailable && (
           <div className="rounded-md bg-accent/50 border border-border px-3 py-2 text-sm text-muted-foreground">
             No models downloaded.{" "}
             <Link to="/models" className="text-primary underline underline-offset-2">
@@ -417,7 +454,10 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         {/* Transcribe button */}
         <button
           type="button"
-          disabled={!selectedFile || !selectedModelId || isTranscribing || noModels}
+          disabled={
+            !selectedFile || !selectedModelId || isTranscribing || noModels || !!unavailable
+          }
+          aria-describedby={ruledOutBy}
           onClick={handleTranscribe}
           className={[
             "w-full rounded-lg px-4 py-2.5 text-sm font-medium transition-colors",

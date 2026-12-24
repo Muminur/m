@@ -58,6 +58,13 @@ export function fakeBackend(data: BackendData): Record<string, Handler> {
   return {
     // ── App shell ──────────────────────────────────────────────────────────
     get_settings: () => data.settings,
+    // The macOS build, which has every engine. Specs about another build override it.
+    get_platform_support: () => ({
+      os: "macos",
+      transcription: true,
+      translation: true,
+      secureStorage: true,
+    }),
     update_settings: (args) => Object.assign(data.settings, args.updates),
     get_app_version: () => data.appVersion,
     check_for_update: () => null,

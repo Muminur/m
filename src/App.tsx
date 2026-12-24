@@ -7,6 +7,7 @@ import { RecordingPanel } from "./components/recording/RecordingPanel";
 import { Toaster } from "sonner";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useUpdateStore } from "./stores/updateStore";
+import { usePlatformStore } from "./stores/platformStore";
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { initTrayBridge } from "./lib/trayBridge";
@@ -83,6 +84,7 @@ function AppInner() {
     loadSettings();
     loadVersion();
     checkForUpdate();
+    void usePlatformStore.getState().load();
     // Auto-purge: permanently delete transcripts trashed >30 days ago.
     // Backend uses a hard-coded 30-day window (commands/library.rs::purge_old_trash).
     // Logged at info-level on backend; we ignore errors here since stale

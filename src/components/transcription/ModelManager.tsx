@@ -1,6 +1,8 @@
-import { useEffect, useCallback, memo } from "react";
+import { useEffect, useCallback, useId, memo } from "react";
 import { Star, Download, Trash2, X, CheckCircle } from "lucide-react";
 import { useModelStore } from "@/stores/modelStore";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 import type { WhisperModel } from "@/lib/types";
 
 export function ModelManager() {
@@ -14,6 +16,8 @@ export function ModelManager() {
   const deleteModel = useModelStore((s) => s.deleteModel);
   const setDefaultModel = useModelStore((s) => s.setDefaultModel);
   const initEventListeners = useModelStore((s) => s.initEventListeners);
+  const reason = useUnavailableReason("transcription");
+  const reasonId = useId();
 
   useEffect(() => {
     initEventListeners();
@@ -35,6 +39,12 @@ export function ModelManager() {
       </div>
 
       <div className="flex-1 px-6 py-4">
+        {reason && (
+          <div className="mb-4">
+            <PlatformNotice id={reasonId} reason={reason} />
+          </div>
+        )}
+
         {error && (
           <div className="mb-4 rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2 text-sm text-destructive">
             {error}
@@ -56,6 +66,7 @@ export function ModelManager() {
                 onCancel={handleCancel}
                 onDelete={handleDelete}
                 onSetDefault={handleSetDefault}
+                unavailableId={reason ? reasonId : undefined}
               />
             ))}
           </div>
@@ -76,6 +87,8 @@ interface ModelCardProps {
   onCancel: (id: string) => void;
   onDelete: (id: string) => void;
   onSetDefault: (id: string) => void;
+  /** The notice saying why nothing can be downloaded, if nothing can. */
+  unavailableId?: string;
 }
 
 const MemoModelCard = memo(ModelCard);
@@ -87,6 +100,7 @@ function ModelCard({
   onCancel,
   onDelete,
   onSetDefault,
+  unavailableId,
 }: ModelCardProps) {
   const isDownloading = progress !== undefined;
   const percentage = progress ? Math.min(progress.percentage * 100, 100) : 0;
@@ -181,7 +195,9 @@ function ModelCard({
           <button
             type="button"
             onClick={handleDownload}
-            className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors font-medium"
+            disabled={unavailableId !== undefined}
+            aria-describedby={unavailableId}
+            className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Download size={12} />
             Download

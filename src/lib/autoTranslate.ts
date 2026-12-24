@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { usePlatformStore } from "@/stores/platformStore";
 import { ISO_TO_FLORES } from "@/constants/translationLanguages";
 import { formatError } from "./formatError";
 import i18n from "@/i18n";
@@ -26,6 +27,13 @@ let unsupportedReported = false;
 /** The offline translation engine is only built for macOS. */
 function canTranslateOffline(): boolean {
   return /Macintosh|Mac OS X/.test(navigator.userAgent);
+}
+
+/** No download can help, so this is not repeated for every transcript. */
+function reportUnsupported() {
+  if (unsupportedReported) return;
+  unsupportedReported = true;
+  toast.warning(i18n.t("auto_translate.unsupported"), { duration: 8000 });
 }
 
 function reportFailure(error: unknown) {
@@ -126,6 +134,13 @@ async function handleTranscriptionComplete(transcriptId: string): Promise<void> 
       return;
     }
 
+    // The backend knows what it was built with; the browser only hints at it.
+    await usePlatformStore.getState().load();
+    if (!usePlatformStore.getState().translation) {
+      reportUnsupported();
+      return;
+    }
+
     // Don't fail the transcript if the model isn't present — prompt instead.
     const models = await invoke<TranslationModelInfo[]>("list_translation_models");
     const ready = models.some((m) => m.isDownloaded);
@@ -135,10 +150,8 @@ async function handleTranscriptionComplete(transcriptId: string): Promise<void> 
           "Auto-translate is on, but the translation model isn't downloaded. Open Settings → Translation to download it.",
           { duration: 8000 }
         );
-      } else if (!unsupportedReported) {
-        // No download can help here, so do not repeat it for every transcript.
-        unsupportedReported = true;
-        toast.warning(i18n.t("auto_translate.unsupported"), { duration: 8000 });
+      } else {
+        reportUnsupported();
       }
       return;
     }

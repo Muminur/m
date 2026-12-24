@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "@/lib/formatError";
 import { formatDuration } from "@/lib/formatDuration";
+import { usePlatformStore } from "@/stores/platformStore";
 
 /** Backend RecordingStatus serializes snake_case: idle|recording|paused|stopping. */
 type BackendStatus = "idle" | "recording" | "paused" | "stopping";
@@ -53,12 +54,18 @@ export function FloatingRecorder() {
   const [level, setLevel] = useState(0); // normalized 0..1
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const canTranscribe = usePlatformStore((s) => s.transcription);
   const polledStatusRef = useRef<BackendStatus>("idle");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Stable per-bar phase offsets so the equalizer looks organic, not uniform.
   const phasesRef = useRef<number[]>(
     Array.from({ length: BAR_COUNT }, (_, i) => (i / BAR_COUNT) * Math.PI * 2)
   );
+
+  // This window has its own store, so it asks for itself.
+  useEffect(() => {
+    void usePlatformStore.getState().load();
+  }, []);
 
   // Diagnostic beacon: confirm the float webview actually mounted and rendered
   // the FloatingRecorder view (not the main app) via a backend log line.
@@ -95,6 +102,7 @@ export function FloatingRecorder() {
 
   const isRecording = status === "recording" || status === "paused";
   const isStopping = status === "stopping";
+  const stopLabel = canTranscribe ? "floating.stop_and_transcribe" : "floating.stop";
 
   const handleClick = useCallback(async () => {
     if (busy || isStopping) return;
@@ -148,7 +156,7 @@ export function FloatingRecorder() {
           type="button"
           onClick={handleClick}
           disabled={busy || isStopping}
-          aria-label={isRecording ? "Stop recording and transcribe" : "Start recording"}
+          aria-label={t(isRecording ? stopLabel : "floating.start")}
           data-tauri-drag-region={false}
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-lg transition-all duration-200 disabled:opacity-60 ${
             isRecording

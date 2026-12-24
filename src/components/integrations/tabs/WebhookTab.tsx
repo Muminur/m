@@ -33,6 +33,7 @@ export function WebhookTab({
   clearStatus,
   setSaving,
   setTesting,
+  secretsRuledOutBy,
 }: TabSharedProps) {
   const { t } = useTranslation();
   const [webhookUrl, setWebhookUrl] = useState(() => getStored(LS_KEY_URL));
@@ -108,11 +109,14 @@ export function WebhookTab({
             value={webhookSecret}
             onChange={(e) => setWebhookSecret(e.target.value)}
             placeholder={t("integrations.secret_placeholder")}
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+            disabled={!!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
+            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
           />
           <button
             onClick={handleSaveWebhookSecret}
-            disabled={!webhookSecret.trim() || isLoading}
+            disabled={!webhookSecret.trim() || isLoading || !!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("integrations.save_secret")}
