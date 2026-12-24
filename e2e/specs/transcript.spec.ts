@@ -21,6 +21,41 @@ test("opening a transcript shows its segments and loads its audio", async ({ pag
   expect(tauri.callsTo("allow_transcript_audio")).toContainEqual({ transcriptId: "meeting" });
 });
 
+test("segments can be sought and edited with the keyboard alone", async ({ page, tauri }) => {
+  tauri.data.transcripts = [
+    transcript("meeting", { title: "Team meeting", audioPath: "C:/audio/meeting.wav" }),
+  ];
+  tauri.data.segments = { meeting: segments("meeting", "Good morning.", "Let us begin.") };
+  await page.goto("/library/meeting");
+  const main = page.getByRole("main");
+  await expect(main.getByText("0:00 / 0:02")).toBeVisible();
+
+  // The time button moves the player; the audio ends before 0:04.
+  await main.getByRole("button", { name: "Go to 0:04" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("0:02 / 0:02")).toBeVisible();
+
+  // The next stop is the Edit button of the same row, which only shows on focus or hover.
+  const edit = main.getByRole("button", { name: "Edit segment at 0:04" });
+  await page.keyboard.press("Tab");
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+
+  const field = main.getByRole("textbox", { name: "Edit segment text" });
+  await expect(field).toBeFocused();
+  await field.fill("Let us start.");
+  await page.keyboard.press("Enter");
+
+  await expect(field).toHaveCount(0);
+  await expect(edit).toBeFocused();
+  await expect(main.locator("[data-segment-id]").nth(1)).toContainText("Let us start.");
+  expect(tauri.callsTo("update_segment")).toContainEqual({
+    segmentId: "meeting-s1",
+    text: "Let us start.",
+  });
+});
+
 test("a transcript that no longer exists leads back to the library", async ({ page }) => {
   await page.goto("/library/gone");
 

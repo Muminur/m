@@ -254,7 +254,9 @@
     "job_queued": "In de wachtrij",
     "job_running": "Bezig met transcriberen…",
     "job_progress": "Voortgang van de transcriptie",
-    "cancel_failed": "De transcriptie kon niet worden geannuleerd: {{error}}"
+    "cancel_failed": "De transcriptie kon niet worden geannuleerd: {{error}}",
+    "go_to": "Ga naar {{time}}",
+    "edit_segment": "Segment op {{time}} bewerken"
   },
   "auto_translate": {
     "unsupported": "Automatisch vertalen staat aan, maar offline vertalen is alleen beschikbaar op macOS. Uitschakelen kan in de instellingen.",
@@ -295,6 +297,8 @@
     "success": "Geslaagd"
   },
   "player": {
+    "play": "Afspelen",
+    "pause": "Pauzeren",
     "audio_unavailable": "Het audiobestand kan niet worden geladen. Mogelijk is het verplaatst of verwijderd, of is het niet leesbaar.",
     "waveform_unavailable": "Voor dit bestand kan geen golfvorm worden getekend. Afspelen werkt nog wel."
   }

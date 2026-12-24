@@ -254,7 +254,9 @@
     "job_queued": "Queued",
     "job_running": "Transcribing…",
     "job_progress": "Transcription progress",
-    "cancel_failed": "Could not cancel the transcription: {{error}}"
+    "cancel_failed": "Could not cancel the transcription: {{error}}",
+    "go_to": "Go to {{time}}",
+    "edit_segment": "Edit segment at {{time}}"
   },
   "auto_translate": {
     "unsupported": "Auto-translate is on, but offline translation is only available on macOS. You can turn it off in Settings.",
@@ -295,6 +297,8 @@
     "success": "Success"
   },
   "player": {
+    "play": "Play",
+    "pause": "Pause",
     "audio_unavailable": "The audio file could not be loaded. It may have been moved or deleted, or it cannot be read.",
     "waveform_unavailable": "The waveform cannot be drawn for this file. Playback still works."
   }

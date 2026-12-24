@@ -31,6 +31,7 @@ export const Waveform = forwardRef<WaveformHandle, WaveformProps>(function Wavef
     setPlaybackRate,
   } = usePlayer(containerRef, audioUrl, transcriptId);
   const unavailable = problem === "unavailable";
+  const playLabel = t(isPlaying ? "player.pause" : "player.play");
 
   useImperativeHandle(ref, () => ({ seekTo }), [seekTo]);
 
@@ -71,6 +72,8 @@ export const Waveform = forwardRef<WaveformHandle, WaveformProps>(function Wavef
         <button
           onClick={togglePlay}
           disabled={unavailable}
+          aria-label={playLabel}
+          title={playLabel}
           className="p-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
         >
           {isPlaying ? <Pause size={16} /> : <Play size={16} />}

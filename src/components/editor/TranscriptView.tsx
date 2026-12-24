@@ -1,6 +1,7 @@
 import { memo, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Eye, EyeOff } from "lucide-react";
+import type { TFunction } from "i18next";
+import { Clock, Eye, EyeOff, Pencil } from "lucide-react";
 import type { Segment } from "@/lib/types";
 import type { FindMatch } from "./FindReplace";
 import { formatError } from "@/lib/formatError";
@@ -94,6 +95,7 @@ export function TranscriptView({
             compact={compactMode}
             activeFindMatch={activeFindMatch?.segmentId === seg.id ? activeFindMatch : null}
             isEditing={editingSegmentId === seg.id}
+            t={t}
             onSeek={seek}
             onBeginEdit={beginEditing}
             onSaveEdit={saveSegment}
@@ -111,6 +113,7 @@ interface SegmentLineProps {
   compact: boolean;
   activeFindMatch: FindMatch | null;
   isEditing: boolean;
+  t: TFunction;
   onSeek: (timeMs: number) => void;
   onBeginEdit: (segmentId: string) => void;
   onSaveEdit: (segmentId: string, text: string) => Promise<void>;
@@ -123,6 +126,7 @@ const SegmentLine = memo(function SegmentLine({
   compact,
   activeFindMatch,
   isEditing,
+  t,
   onSeek,
   onBeginEdit,
   onSaveEdit,
@@ -135,6 +139,22 @@ const SegmentLine = memo(function SegmentLine({
       lineRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     }
   }, [activeFindMatch]);
+
+  // Closing the editor removes the focused field. Give the focus back to the button
+  // that opens it, unless the user has put it somewhere else meanwhile.
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (wasEditing.current && !isEditing && (!focused || focused === document.body)) {
+      editButtonRef.current?.focus({ preventScroll: true });
+    }
+    wasEditing.current = isEditing;
+  }, [isEditing]);
+
+  const time = formatMs(segment.startMs);
+  const seekLabel = t("transcript.go_to", { time });
+  const editLabel = t("transcript.edit_segment", { time });
 
   return (
     <div
@@ -153,11 +173,23 @@ const SegmentLine = memo(function SegmentLine({
         onBeginEdit(segment.id);
       }}
     >
-      {!compact && (
-        <span className="flex-none text-xs text-muted-foreground font-mono pt-0.5 w-14 text-right">
-          {formatMs(segment.startMs)}
-        </span>
-      )}
+      {/* The row is a mouse target only; these two buttons are its keyboard controls. */}
+      <button
+        type="button"
+        aria-label={seekLabel}
+        title={seekLabel}
+        onClick={(event) => {
+          event.stopPropagation();
+          onSeek(segment.startMs);
+        }}
+        className={
+          compact
+            ? "flex-none self-start pt-1 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            : "flex-none self-start pt-0.5 w-14 text-right text-xs font-mono text-muted-foreground hover:text-foreground"
+        }
+      >
+        {compact ? <Clock size={12} /> : time}
+      </button>
       {isEditing ? (
         <InlineSegmentEditor segment={segment} onSave={onSaveEdit} onDone={onEndEdit} />
       ) : (
@@ -183,6 +215,21 @@ const SegmentLine = memo(function SegmentLine({
           )}
         </p>
       )}
+      <button
+        ref={editButtonRef}
+        type="button"
+        aria-label={editLabel}
+        title={editLabel}
+        onClick={(event) => {
+          event.stopPropagation();
+          onBeginEdit(segment.id);
+        }}
+        className={`flex-none self-start pt-1 text-muted-foreground hover:text-foreground ${
+          isEditing ? "invisible" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+        }`}
+      >
+        <Pencil size={12} />
+      </button>
     </div>
   );
 });

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -98,6 +98,22 @@ beforeEach(() => {
   mocks.players.length = 0;
   mocks.invoke.mockReset().mockResolvedValue(undefined);
   useTranscriptStore.getState().clearCurrent();
+});
+
+describe("play button", () => {
+  it("is named for what pressing it does", async () => {
+    await show();
+
+    fireEvent.click(screen.getByRole("button", { name: /play/i }));
+    expect(player().playPause).toHaveBeenCalledTimes(1);
+
+    await act(async () => player().emit("play"));
+    expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+
+    await act(async () => player().emit("pause"));
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
 });
 
 describe("audio access", () => {

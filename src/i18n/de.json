@@ -254,7 +254,9 @@
     "job_queued": "In der Warteschlange",
     "job_running": "Wird transkribiert…",
     "job_progress": "Fortschritt der Transkription",
-    "cancel_failed": "Die Transkription konnte nicht abgebrochen werden: {{error}}"
+    "cancel_failed": "Die Transkription konnte nicht abgebrochen werden: {{error}}",
+    "go_to": "Zu {{time}} springen",
+    "edit_segment": "Segment bei {{time}} bearbeiten"
   },
   "auto_translate": {
     "unsupported": "Die automatische Übersetzung ist aktiviert, aber die Offline-Übersetzung ist nur unter macOS verfügbar. Sie kann in den Einstellungen ausgeschaltet werden.",
@@ -295,6 +297,8 @@
     "success": "Erfolg"
   },
   "player": {
+    "play": "Abspielen",
+    "pause": "Pausieren",
     "audio_unavailable": "Die Audiodatei konnte nicht geladen werden. Möglicherweise wurde sie verschoben oder gelöscht, oder sie ist nicht lesbar.",
     "waveform_unavailable": "Für diese Datei kann keine Wellenform gezeichnet werden. Die Wiedergabe funktioniert weiterhin."
   }
