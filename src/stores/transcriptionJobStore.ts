@@ -10,7 +10,9 @@ import { isTranscriptionBusyError } from "@/lib/transcriptionErrors";
  * events reach this store through transcriptionJobBridge.
  *
  * Jobs started elsewhere (recordings, watch folders) are never shown as the
- * file job: an event is only used when it names the job the page started.
+ * file job: an event is only used when it names the job the page started. Every
+ * job, whoever started it, is also listed in `jobsByTranscript`, so a
+ * transcript's page can show and cancel it.
  */
 
 export interface SelectedFile {
@@ -24,6 +26,15 @@ export interface JobIds {
 }
 
 export type FileJobStatus = "starting" | "running" | "complete" | "error" | "cancelled";
+
+/** A transcript's waiting or running job. */
+export interface TranscriptJob {
+  /** Null while queued: the backend has not named the job yet. */
+  jobId: string | null;
+  status: "queued" | "running";
+  /** 0..1 */
+  progress: number;
+}
 
 export interface FileTranscriptionJob {
   audioPath: string;
@@ -65,7 +76,13 @@ interface TranscriptionJobState {
   youtubeImport: YouTubeImportJob | null;
   /** Number of mounted Transcribe pages. */
   viewers: number;
+  /** Every waiting or running job, whoever started it, by transcript id. */
+  jobsByTranscript: Record<string, TranscriptJob>;
 
+  /** Record a job that waits for the slot, or one the backend accepted. */
+  setTranscriptJob: (transcriptId: string, job: TranscriptJob) => void;
+  /** Forget a transcript's job if it is still the one named (null: queued). */
+  clearTranscriptJob: (transcriptId: string, jobId: string | null) => void;
   /** Mark the Transcribe page as open; call the result when it closes. */
   attachView: () => () => void;
   selectFile: (file: SelectedFile) => void;
@@ -103,12 +120,29 @@ export const useTranscriptionJobStore = create<TranscriptionJobState>((set, get)
     set((state) => (state.fileJob ? { fileJob: { ...state.fileJob, ...patch } } : state));
   const stillRunning = (jobId: string) =>
     isFileJobActive(get().fileJob) && get().fileJob?.jobId === jobId;
+  const dropJobs = (matches: (transcriptId: string, job: TranscriptJob) => boolean) =>
+    set((state) => {
+      const entries = Object.entries(state.jobsByTranscript);
+      const kept = entries.filter(([transcriptId, job]) => !matches(transcriptId, job));
+      return kept.length === entries.length
+        ? state
+        : { jobsByTranscript: Object.fromEntries(kept) };
+    });
 
   return {
     selectedFile: null,
     fileJob: null,
     youtubeImport: null,
     viewers: 0,
+    jobsByTranscript: {},
+
+    setTranscriptJob: (transcriptId, job) =>
+      set((state) => ({
+        jobsByTranscript: { ...state.jobsByTranscript, [transcriptId]: job },
+      })),
+
+    clearTranscriptJob: (transcriptId, jobId) =>
+      dropJobs((id, job) => id === transcriptId && job.jobId === jobId),
 
     attachView: () => {
       set((state) => ({ viewers: state.viewers + 1 }));
@@ -243,17 +277,24 @@ export const useTranscriptionJobStore = create<TranscriptionJobState>((set, get)
     },
 
     onJobStarted: ({ jobId, transcriptId }) => {
+      if (get().jobsByTranscript[transcriptId]?.jobId !== jobId) {
+        get().setTranscriptJob(transcriptId, { jobId, status: "running", progress: 0 });
+      }
       const job = get().fileJob;
       // Sent from the job's own thread, so it can beat the command's answer.
       if (job?.status === "starting" && !job.jobId) patchJob({ jobId, transcriptId });
     },
 
     onJobProgress: (jobId, progress) => {
+      const listed = Object.entries(get().jobsByTranscript).find(([, job]) => job.jobId === jobId);
+      if (listed) get().setTranscriptJob(listed[0], { ...listed[1], progress });
+
       const job = get().fileJob;
       if (isFileJobActive(job) && job?.jobId === jobId) patchJob({ progress });
     },
 
     onJobEnd: (end) => {
+      dropJobs((_transcriptId, job) => job.jobId === end.jobId);
       const job = get().fileJob;
       if (job?.status === "starting") {
         earlyEnds.set(end.jobId, end);

@@ -122,8 +122,9 @@ function teardown() {
 }
 
 /**
- * Follow file transcriptions and YouTube imports for the whole app, and report
- * the ones that end while the Transcribe page is closed; `navigate` lets those
+ * Follow transcriptions and YouTube imports for the whole app: every job is
+ * listed by transcript in the store, and file jobs and imports that end while
+ * the Transcribe page is closed are reported, with `navigate` letting those
  * reports link to the result. Callers share one set of native listeners, which
  * keeps React Strict Mode remounts safe; the last dispose removes them.
  */

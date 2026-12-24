@@ -84,6 +84,7 @@ describe("transcriptionJobBridge", () => {
       fileJob: null,
       youtubeImport: null,
       viewers: 0,
+      jobsByTranscript: {},
     });
   });
 
@@ -136,6 +137,86 @@ describe("transcriptionJobBridge", () => {
     void jobs().importYouTube("https://youtu.be/abc");
     emit("youtube:download-progress", { percent: 42, eta: null, speed: null });
     expect(jobs().youtubeImport).toMatchObject({ status: "importing", percent: 42 });
+  });
+
+  describe("jobs by transcript", () => {
+    // Recordings and watch-folder files are started elsewhere; only their
+    // events say they exist.
+    const RECORDING = { jobId: "rec-job", transcriptId: "rec-1" };
+    const running = (jobId: string, progress = 0) => ({ jobId, status: "running", progress });
+    const queued = { jobId: null, status: "queued" as const, progress: 0 };
+
+    it("tracks a job from its start through its progress to its end", async () => {
+      await init();
+
+      emit("transcription:started", RECORDING);
+      expect(jobs().jobsByTranscript).toEqual({ "rec-1": running("rec-job") });
+
+      emit("transcription:progress", { jobId: "rec-job", progress: 0.4 });
+      expect(jobs().jobsByTranscript).toEqual({ "rec-1": running("rec-job", 0.4) });
+
+      emit("transcription:complete", RECORDING);
+      expect(jobs().jobsByTranscript).toEqual({});
+    });
+
+    it.each(["transcription:error", "transcription:cancelled"])(
+      "forgets a job on %s",
+      async (event) => {
+        await init();
+        emit("transcription:started", RECORDING);
+        expect(jobs().jobsByTranscript).toEqual({ "rec-1": running("rec-job") });
+
+        emit(event, { ...RECORDING, error: "Inference failed" });
+
+        expect(jobs().jobsByTranscript).toEqual({});
+      }
+    );
+
+    it("applies progress and ends to the job they name only", async () => {
+      await init();
+      emit("transcription:started", RECORDING);
+      emit("transcription:started", IDS);
+
+      emit("transcription:progress", { jobId: "job-1", progress: 0.7 });
+      emit("transcription:progress", { jobId: "unknown-job", progress: 0.9 });
+      emit("transcription:cancelled", { jobId: "rec-job", transcriptId: "rec-1" });
+
+      expect(jobs().jobsByTranscript).toEqual({ "tx-1": running("job-1", 0.7) });
+    });
+
+    it("keeps a queued job until the backend starts it", async () => {
+      await init();
+      jobs().setTranscriptJob("rec-1", queued);
+
+      // Somebody else's job ending says nothing about the waiting one.
+      emit("transcription:complete", IDS);
+      expect(jobs().jobsByTranscript).toEqual({ "rec-1": queued });
+
+      emit("transcription:started", RECORDING);
+      expect(jobs().jobsByTranscript).toEqual({ "rec-1": running("rec-job") });
+    });
+
+    it("keeps the progress when the start is reported again", async () => {
+      await init();
+      emit("transcription:started", RECORDING);
+      emit("transcription:progress", { jobId: "rec-job", progress: 0.3 });
+
+      emit("transcription:started", RECORDING);
+
+      expect(jobs().jobsByTranscript).toEqual({ "rec-1": running("rec-job", 0.3) });
+    });
+
+    it("removes a job only for whoever still owns the entry", async () => {
+      await init();
+      emit("transcription:started", RECORDING);
+
+      jobs().clearTranscriptJob("rec-1", null);
+      jobs().clearTranscriptJob("rec-1", "an-older-job");
+      expect(jobs().jobsByTranscript).toEqual({ "rec-1": running("rec-job") });
+
+      jobs().clearTranscriptJob("rec-1", "rec-job");
+      expect(jobs().jobsByTranscript).toEqual({});
+    });
   });
 
   describe("jobs that end while the Transcribe page is closed", () => {
