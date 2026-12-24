@@ -233,6 +233,10 @@
     "queued": "Es läuft bereits eine andere Transkription. Diese steht in der Warteschlange und beginnt, sobald die laufende abgeschlossen ist.",
     "retry": "Erneut versuchen"
   },
+  "auto_translate": {
+    "unsupported": "Die automatische Übersetzung ist aktiviert, aber die Offline-Übersetzung ist nur unter macOS verfügbar. Sie kann in den Einstellungen ausgeschaltet werden.",
+    "failed": "Automatische Übersetzung fehlgeschlagen: {{error}}"
+  },
   "export": {
     "title": "Exportieren",
     "format": "Format",

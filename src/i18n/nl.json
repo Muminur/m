@@ -233,6 +233,10 @@
     "queued": "Er is al een andere transcriptie bezig. Deze staat in de wachtrij en begint zodra die klaar is.",
     "retry": "Opnieuw proberen"
   },
+  "auto_translate": {
+    "unsupported": "Automatisch vertalen staat aan, maar offline vertalen is alleen beschikbaar op macOS. Uitschakelen kan in de instellingen.",
+    "failed": "Automatisch vertalen mislukt: {{error}}"
+  },
   "export": {
     "title": "Exporteren",
     "format": "Formaat",

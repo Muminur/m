@@ -233,6 +233,10 @@
     "queued": "Another transcription is running. This one is queued and will start when it finishes.",
     "retry": "Retry"
   },
+  "auto_translate": {
+    "unsupported": "Auto-translate is on, but offline translation is only available on macOS. You can turn it off in Settings.",
+    "failed": "Auto-translate failed: {{error}}"
+  },
   "export": {
     "title": "Export",
     "format": "Format",
