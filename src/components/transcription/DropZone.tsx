@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -366,9 +366,9 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         {noModels && (
           <div className="rounded-md bg-accent/50 border border-border px-3 py-2 text-sm text-muted-foreground">
             No models downloaded.{" "}
-            <a href="/models" className="text-primary underline underline-offset-2">
+            <Link to="/models" className="text-primary underline underline-offset-2">
               Download a model
-            </a>{" "}
+            </Link>{" "}
             to get started.
           </div>
         )}

@@ -738,6 +738,37 @@ describe("DropZone", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "Transcribe" })).toBeEnabled());
     });
 
+    it("opens Models from the no-models notice without reloading the app", async () => {
+      const download = deferred<typeof imported>();
+      mockBackend({
+        list_models: () => Promise.resolve([]),
+        import_youtube: () => download.promise,
+      });
+      await openPage();
+      await startImport(url);
+      act(() => {
+        useTranscriptionJobStore
+          .getState()
+          .selectFile({ path: "/Users/test/talk.wav", name: "talk.wav" });
+      });
+
+      const link = screen.getByRole("link", { name: "Download a model" });
+      // false: the router took the click over, so the webview loads no document.
+      let documentNavigation!: boolean;
+      await act(async () => {
+        documentNavigation = fireEvent.click(link);
+      });
+
+      expect(documentNavigation).toBe(false);
+      expect(currentPath()).toBe("/models");
+      const state = useTranscriptionJobStore.getState();
+      expect(state.youtubeImport).toMatchObject({ url, status: "importing" });
+      expect(state.selectedFile).toEqual({ path: "/Users/test/talk.wav", name: "talk.wav" });
+      // The pending import still delivers its result.
+      await act(async () => download.resolve(imported));
+      expect(useTranscriptionJobStore.getState().selectedFile?.path).toBe(imported.audioPath);
+    });
+
     it("shows on return why an import failed, with its link", async () => {
       const download = deferred<typeof imported>();
       mockBackend({ import_youtube: () => download.promise });
