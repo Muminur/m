@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,6 +14,12 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(() => Promise.resolve(() => {})),
   emit: vi.fn(() => Promise.resolve()),
+}));
+
+// The dialog the app asks with. Its answer arrives later, never as a boolean.
+const dialogConfirm = vi.fn<(message: string, options?: unknown) => Promise<boolean>>();
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  confirm: (message: string, options?: unknown) => dialogConfirm(message, options),
 }));
 
 // Mock i18n
@@ -173,20 +179,115 @@ describe("LibraryList", () => {
     expect(mockDeleteTranscript).toHaveBeenCalledWith("1");
   });
 
-  it("restores or permanently deletes a trashed transcript", () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("restores a trashed transcript", () => {
     setStoreState({
       transcripts: [makeTranscript("1", { isDeleted: true })],
     });
     renderWithRouter(<LibraryList />);
 
     fireEvent.click(screen.getByRole("button", { name: "Restore Transcript 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Permanently delete Transcript 1" }));
 
     expect(mockRestoreTranscript).toHaveBeenCalledWith("1");
-    expect(confirm).toHaveBeenCalledOnce();
-    expect(mockDeleteTranscript).toHaveBeenCalledWith("1", true);
-    confirm.mockRestore();
+  });
+});
+
+describe("LibraryList permanent delete", () => {
+  const deleteTranscript = vi.fn(() => Promise.resolve());
+  let answer: (yes: boolean) => void;
+  let fail: (reason: unknown) => void;
+  let windowConfirm: { mockRestore: () => void };
+
+  const clickDelete = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Permanently delete Transcript 1" }));
+
+  beforeEach(() => {
+    deleteTranscript.mockClear();
+    dialogConfirm.mockReset().mockImplementation(
+      () =>
+        new Promise<boolean>((resolve, reject) => {
+          answer = resolve;
+          fail = reject;
+        })
+    );
+    // As in the app: Tauri's IPC is there, and the dialog plugin has replaced
+    // `window.confirm` with an async function that asks the same question.
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    windowConfirm = vi
+      .spyOn(window, "confirm")
+      .mockImplementation(((message: string) =>
+        dialogConfirm(message)) as unknown as typeof window.confirm);
+    useLibraryStore.setState({
+      ...realStore,
+      transcripts: [makeTranscript("1", { isDeleted: true })],
+      total: 1,
+      loadTranscripts: vi.fn(),
+      deleteTranscript,
+    });
+    renderWithRouter(<LibraryList />);
+  });
+
+  afterEach(() => {
+    windowConfirm.mockRestore();
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  });
+
+  it("deletes nothing while the question is unanswered", async () => {
+    clickDelete();
+    await act(async () => {});
+
+    expect(dialogConfirm).toHaveBeenCalledOnce();
+    expect(deleteTranscript).not.toHaveBeenCalled();
+  });
+
+  it("asks through i18n, as a warning with a title", async () => {
+    clickDelete();
+    await act(async () => {});
+
+    expect(dialogConfirm).toHaveBeenCalledExactlyOnceWith("library.delete_confirm_message", {
+      title: "library.delete_confirm_title",
+      kind: "warning",
+    });
+  });
+
+  it("deletes once, and only after a yes", async () => {
+    clickDelete();
+    await act(async () => {});
+    expect(deleteTranscript).not.toHaveBeenCalled();
+
+    await act(async () => answer(true));
+
+    expect(deleteTranscript).toHaveBeenCalledExactlyOnceWith("1", true);
+  });
+
+  it("deletes nothing after a no", async () => {
+    clickDelete();
+
+    await act(async () => answer(false));
+
+    expect(deleteTranscript).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when the dialog fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    clickDelete();
+
+    await act(async () => fail("dialog.confirm not allowed"));
+
+    expect(deleteTranscript).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("asks once for a double click, and again after the answer", async () => {
+    clickDelete();
+    clickDelete();
+    await act(async () => {});
+    expect(dialogConfirm).toHaveBeenCalledOnce();
+
+    await act(async () => answer(false));
+    clickDelete();
+
+    expect(dialogConfirm).toHaveBeenCalledTimes(2);
+    expect(deleteTranscript).not.toHaveBeenCalled();
   });
 });
 

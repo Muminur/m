@@ -19,7 +19,9 @@
     "empty_hint": "Drop an audio file or start recording",
     "search_placeholder": "Search transcripts...",
     "load_more": "Load more",
-    "load_more_failed": "Could not load more transcripts: {{error}}"
+    "load_more_failed": "Could not load more transcripts: {{error}}",
+    "delete_confirm_title": "Delete permanently",
+    "delete_confirm_message": "Permanently delete this transcript? This cannot be undone."
   },
   "recording": {
     "start": "Start Recording",

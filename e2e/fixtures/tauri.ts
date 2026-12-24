@@ -35,6 +35,26 @@ function installShim() {
     return ids;
   };
 
+  const invoke = async (cmd: string, args: Args = {}) => {
+    // The event plugin lives in the page. `listen` resolves to the id that
+    // `unlisten` passes back, so the callback id serves as both.
+    if (cmd === "plugin:event|listen") {
+      listenersOf(String(args.event)).add(Number(args.handler));
+      return args.handler;
+    }
+    if (cmd === "plugin:event|unlisten") return null;
+    // As over the real IPC, arguments travel as JSON.
+    const reply = await shim.__wdInvoke(cmd, JSON.parse(JSON.stringify(args)));
+    if (reply.ok) return reply.value;
+    throw reply.error;
+  };
+
+  // As the dialog plugin's init script does in the app: `window.confirm` is an
+  // async function there, so its result is a Promise, whatever the user says.
+  Object.assign(window, {
+    confirm: (message: unknown) => invoke("plugin:dialog|confirm", { message: String(message) }),
+  });
+
   shim.__TAURI_INTERNALS__ = {
     metadata: {
       currentWindow: { label: "main" },
@@ -54,19 +74,7 @@ function installShim() {
     convertFileSrc(path: string, protocol = "asset") {
       return `http://${protocol}.localhost/${encodeURIComponent(path)}`;
     },
-    async invoke(cmd: string, args: Args = {}) {
-      // The event plugin lives in the page. `listen` resolves to the id that
-      // `unlisten` passes back, so the callback id serves as both.
-      if (cmd === "plugin:event|listen") {
-        listenersOf(String(args.event)).add(Number(args.handler));
-        return args.handler;
-      }
-      if (cmd === "plugin:event|unlisten") return null;
-      // As over the real IPC, arguments travel as JSON.
-      const reply = await shim.__wdInvoke(cmd, JSON.parse(JSON.stringify(args)));
-      if (reply.ok) return reply.value;
-      throw reply.error;
-    },
+    invoke,
   };
   shim.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
     unregisterListener(event: string, id: number) {

@@ -62,3 +62,46 @@ test("stars, trashes and restores a transcript", async ({ page, tauri }) => {
   expect(tauri.callsTo("trash_transcript")).toEqual([{ transcriptId: "memo" }]);
   expect(tauri.callsTo("restore_transcript")).toEqual([{ transcriptId: "memo" }]);
 });
+
+/** What the app asks before deleting for good. */
+const DELETE_QUESTION = {
+  message: "Permanently delete this transcript? This cannot be undone.",
+  title: "Delete permanently",
+  kind: "warning",
+};
+
+test("keeps a trashed transcript when the permanent delete is cancelled", async ({
+  page,
+  tauri,
+}) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", isDeleted: true })];
+  let answer!: (yes: boolean) => void;
+  tauri.on("plugin:dialog|confirm", () => new Promise<boolean>((resolve) => (answer = resolve)));
+  await page.goto("/library?filter=trash");
+  const remove = page.getByRole("button", { name: "Permanently delete Memo" });
+
+  await remove.click();
+  await expect.poll(() => tauri.callsTo("plugin:dialog|confirm").length).toBe(1);
+  answer(false);
+  // A second question is only put once the first answer has been dealt with.
+  await remove.click();
+  await expect.poll(() => tauri.callsTo("plugin:dialog|confirm").length).toBe(2);
+
+  await expect(rows(page)).toContainText(["Memo"]);
+  expect(tauri.callsTo("permanently_delete_transcript")).toEqual([]);
+});
+
+test("removes a trashed transcript once the permanent delete is confirmed", async ({
+  page,
+  tauri,
+}) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", isDeleted: true })];
+  tauri.on("plugin:dialog|confirm", () => true);
+  await page.goto("/library?filter=trash");
+
+  await page.getByRole("button", { name: "Permanently delete Memo" }).click();
+
+  await expect(page.getByText("No transcripts yet")).toBeVisible();
+  expect(tauri.callsTo("plugin:dialog|confirm")).toEqual([DELETE_QUESTION]);
+  expect(tauri.callsTo("permanently_delete_transcript")).toEqual([{ transcriptId: "memo" }]);
+});

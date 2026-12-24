@@ -19,7 +19,9 @@
     "empty_hint": "Zet een audiobestand neer of start een opname",
     "search_placeholder": "Transcripties zoeken...",
     "load_more": "Meer laden",
-    "load_more_failed": "Laden van meer transcripties mislukt: {{error}}"
+    "load_more_failed": "Laden van meer transcripties mislukt: {{error}}",
+    "delete_confirm_title": "Definitief verwijderen",
+    "delete_confirm_message": "Dit transcript definitief verwijderen? Dit kan niet ongedaan worden gemaakt."
   },
   "recording": {
     "start": "Opname starten",

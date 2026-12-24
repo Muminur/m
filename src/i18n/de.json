@@ -19,7 +19,9 @@
     "empty_hint": "Audiodatei ablegen oder Aufnahme starten",
     "search_placeholder": "Transkriptionen suchen...",
     "load_more": "Mehr laden",
-    "load_more_failed": "Weitere Transkriptionen konnten nicht geladen werden: {{error}}"
+    "load_more_failed": "Weitere Transkriptionen konnten nicht geladen werden: {{error}}",
+    "delete_confirm_title": "Endgültig löschen",
+    "delete_confirm_message": "Dieses Transkript endgültig löschen? Dies kann nicht rückgängig gemacht werden."
   },
   "recording": {
     "start": "Aufnahme starten",

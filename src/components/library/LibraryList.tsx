@@ -1,4 +1,4 @@
-import { useEffect, useCallback, memo } from "react";
+import { useEffect, useCallback, useRef, memo } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useLibraryStore } from "@/stores/libraryStore";
 import { useTranslation } from "react-i18next";
@@ -15,6 +15,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import type { Transcript, TranscriptFilter, TranscriptSort } from "@/lib/types";
+import { confirmDestructive } from "@/lib/confirmDestructive";
 
 export function LibraryList() {
   const { id } = useParams<{ id: string }>();
@@ -63,13 +64,20 @@ export function LibraryList() {
     [navigate, search]
   );
 
+  // A double click must not put the question twice.
+  const isAskingRef = useRef(false);
   const handlePermanentDelete = useCallback(
-    (transcriptId: string) => {
-      if (window.confirm("Permanently delete this transcript? This cannot be undone.")) {
-        void deleteTranscript(transcriptId, true);
-      }
+    async (transcriptId: string) => {
+      if (isAskingRef.current) return;
+      isAskingRef.current = true;
+      const isConfirmed = await confirmDestructive(
+        t("library.delete_confirm_message"),
+        t("library.delete_confirm_title")
+      );
+      isAskingRef.current = false;
+      if (isConfirmed) await deleteTranscript(transcriptId, true);
     },
-    [deleteTranscript]
+    [deleteTranscript, t]
   );
 
   if (isLoading) {
