@@ -1,4 +1,5 @@
 import { memo, useState, useMemo, useCallback, useEffect, useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Loader2, Copy, AlertCircle, Languages } from "lucide-react";
 import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
@@ -55,6 +56,7 @@ const SubtitleRow = memo(function SubtitleRow({
 });
 
 export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSubtitlesProps) {
+  const { t } = useTranslation();
   const configuredTarget = useSettingsStore((state) => state.settings?.autoTranslateTargetLang);
   const [targetLang, setTargetLang] = useState(configuredTarget ?? TRANSLATION_LANGUAGES[0].value);
   const { translations, isTranslating, error, translate, loadCached } = useTranslationStore();
@@ -110,11 +112,11 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
     try {
       const text = segments.map((seg) => translations[seg.id] ?? "").join("\n");
       await navigator.clipboard.writeText(text);
-      toast.success("Translated text copied to clipboard");
+      toast.success(t("translated_view.copied"));
     } catch {
-      toast.error("Failed to copy to clipboard");
+      toast.error(t("translated_view.copy_failed"));
     }
-  }, [segments, translations, hasTranslations]);
+  }, [segments, translations, hasTranslations, t]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -130,7 +132,7 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
         >
           {TRANSLATION_LANGUAGES.map((lang) => (
             <option key={lang.value} value={lang.value}>
-              {lang.label}
+              {t(lang.nameKey)}
             </option>
           ))}
         </select>
@@ -143,10 +145,10 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
           {isTranslating ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Translating...
+              {t("translated_view.translating")}
             </>
           ) : (
-            "Translate"
+            t("translated_view.translate")
           )}
         </button>
         {hasTranslations && (
@@ -155,7 +157,7 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
             className="ml-auto flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <Copy className="h-3.5 w-3.5" />
-            Copy translated
+            {t("translated_view.copy")}
           </button>
         )}
       </div>
@@ -172,7 +174,7 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
       {isTranslating && (
         <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" />
-          Translating {segments.length} segments...
+          {t("translated_view.translating_segments", { count: segments.length })}
         </div>
       )}
 
@@ -183,14 +185,14 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
             <thead>
               <tr className="border-b border-border bg-muted/50">
                 <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                  Time
+                  {t("translated_view.time")}
                 </th>
                 <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                  Original
+                  {t("transcription.view_original")}
                 </th>
                 {hasTranslations && (
                   <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                    Translation ({targetLang})
+                    {t("translated_view.translation_column", { language: targetLang })}
                   </th>
                 )}
               </tr>
@@ -211,7 +213,9 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
 
       {/* Empty state */}
       {segments.length === 0 && (
-        <div className="py-8 text-center text-sm text-muted-foreground">No segments available.</div>
+        <div className="py-8 text-center text-sm text-muted-foreground">
+          {t("translated_view.empty")}
+        </div>
       )}
     </div>
   );

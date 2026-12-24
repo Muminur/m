@@ -4,6 +4,7 @@ import { useLibraryStore } from "@/stores/libraryStore";
 import { usePlatformStore } from "@/stores/platformStore";
 import { useTranslation } from "react-i18next";
 import { formatDistanceToNow } from "date-fns";
+import { de, nl } from "date-fns/locale";
 import {
   FileText,
   Mic,
@@ -158,12 +159,15 @@ export function LibraryList() {
   );
 }
 
-const SORT_COLUMNS: { field: TranscriptSort["field"]; label: string }[] = [
-  { field: "created_at", label: "Date" },
-  { field: "title", label: "Title" },
-  { field: "duration_ms", label: "Duration" },
-  { field: "language", label: "Language" },
+const SORT_COLUMNS: { field: TranscriptSort["field"]; nameKey: string }[] = [
+  { field: "created_at", nameKey: "library.sort_date" },
+  { field: "title", nameKey: "library.sort_title" },
+  { field: "duration_ms", nameKey: "library.sort_duration" },
+  { field: "language", nameKey: "library.sort_language" },
 ];
+
+/** For relative dates; English is date-fns' own default. */
+const DATE_LOCALES = { de, nl };
 
 function SortableHeaders({
   sort,
@@ -172,6 +176,7 @@ function SortableHeaders({
   sort: TranscriptSort;
   onSort: (sort: TranscriptSort) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-1">
       {SORT_COLUMNS.map((col) => {
@@ -189,7 +194,7 @@ function SortableHeaders({
               isActive ? "bg-accent font-medium" : "hover:bg-accent/50 text-muted-foreground"
             }`}
           >
-            {col.label}
+            {t(col.nameKey)}
             {isActive &&
               (sort.direction === "asc" ? <ArrowUp size={10} /> : <ArrowDown size={10} />)}
           </button>
@@ -220,7 +225,8 @@ function TranscriptRow({
   onRestore: (id: string) => Promise<void>;
   onPermanentDelete: (id: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const dateLocale = DATE_LOCALES[i18n.language?.split("-")[0] as keyof typeof DATE_LOCALES];
   const handleClick = useCallback(() => {
     if (!transcript.isDeleted) onSelect(transcript.id);
   }, [onSelect, transcript.id, transcript.isDeleted]);
@@ -265,7 +271,10 @@ function TranscriptRow({
             </>
           )}
           <span>
-            {formatDistanceToNow(new Date(transcript.createdAt * 1000), { addSuffix: true })}
+            {formatDistanceToNow(new Date(transcript.createdAt * 1000), {
+              addSuffix: true,
+              locale: dateLocale,
+            })}
           </span>
           {transcript.language && (
             <>
@@ -285,8 +294,8 @@ function TranscriptRow({
               type="button"
               onClick={() => void onRestore(transcript.id)}
               className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-              title="Restore transcript"
-              aria-label={`Restore ${transcript.title}`}
+              title={t("library.restore")}
+              aria-label={t("library.restore_named", { title: transcript.title })}
             >
               <RotateCcw size={14} />
             </button>
@@ -294,8 +303,8 @@ function TranscriptRow({
               type="button"
               onClick={() => onPermanentDelete(transcript.id)}
               className="rounded p-1.5 text-destructive hover:bg-destructive/10"
-              title="Delete permanently"
-              aria-label={`Permanently delete ${transcript.title}`}
+              title={t("library.delete_permanently")}
+              aria-label={t("library.delete_permanently_named", { title: transcript.title })}
             >
               <Trash2 size={14} />
             </button>
@@ -308,8 +317,10 @@ function TranscriptRow({
               className={`rounded p-1.5 hover:bg-accent ${
                 transcript.isStarred ? "text-yellow-500" : "text-muted-foreground"
               }`}
-              title={transcript.isStarred ? "Remove star" : "Star transcript"}
-              aria-label={`${transcript.isStarred ? "Unstar" : "Star"} ${transcript.title}`}
+              title={t(transcript.isStarred ? "library.unstar" : "library.star")}
+              aria-label={t(transcript.isStarred ? "library.unstar_named" : "library.star_named", {
+                title: transcript.title,
+              })}
             >
               <Star size={14} className={transcript.isStarred ? "fill-current" : ""} />
             </button>
@@ -317,8 +328,8 @@ function TranscriptRow({
               type="button"
               onClick={() => void onTrash(transcript.id)}
               className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              title="Move to Trash"
-              aria-label={`Move ${transcript.title} to Trash`}
+              title={t("library.trash")}
+              aria-label={t("library.trash_named", { title: transcript.title })}
             >
               <Trash2 size={14} />
             </button>

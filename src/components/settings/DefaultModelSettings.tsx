@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
+import { Trans, useTranslation } from "react-i18next";
 import { useModelStore } from "@/stores/modelStore";
 import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
@@ -12,6 +13,7 @@ import { useUnavailableReason } from "@/hooks/useUnavailableReason";
  * set_default_model command and persists the choice in the DB.
  */
 export function DefaultModelSettings() {
+  const { t } = useTranslation();
   const { models, loadModels } = useModelStore();
   const unavailable = useUnavailableReason("transcription");
 
@@ -27,25 +29,24 @@ export function DefaultModelSettings() {
   return (
     <div className="space-y-3">
       <div>
-        <h3 className="text-sm font-medium">Default Transcription Model</h3>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Used automatically when you record + Stop and Transcribe from the tray, and for
-          watch-folder jobs.
-        </p>
+        <h3 className="text-sm font-medium">{t("default_model.title")}</h3>
+        <p className="text-xs text-muted-foreground mt-0.5">{t("default_model.description")}</p>
       </div>
 
       {downloaded.length === 0 ? (
         <div className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
-          <p>No models downloaded yet.</p>
+          <p>{t("default_model.none")}</p>
           {unavailable ? (
             <p className="mt-2">{unavailable}</p>
           ) : (
             <p className="mt-2">
-              <Link to="/models" className="text-primary underline">
-                Open Models →
-              </Link>{" "}
-              to download one. We recommend <span className="font-mono">base.en</span> or{" "}
-              <span className="font-mono">small.en</span> for English-only audio.
+              <Trans
+                i18nKey="default_model.hint"
+                components={{
+                  models: <Link to="/models" className="text-primary underline" />,
+                  mono: <span className="font-mono" />,
+                }}
+              />
             </p>
           )}
         </div>
@@ -75,14 +76,14 @@ export function DefaultModelSettings() {
                     <span className="text-sm font-medium">{m.displayName}</span>
                     {isCurrent && (
                       <span className="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium">
-                        Default
+                        {t("models.default")}
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {m.fileSizeMb} MB
-                    {m.supportsEnOnly && " · English only"}
-                    {m.supportsTdrz && " · Speaker diarization"}
+                    {m.supportsEnOnly && ` · ${t("models.english_only")}`}
+                    {m.supportsTdrz && ` · ${t("models.speaker_diarization")}`}
                   </p>
                 </div>
               </label>

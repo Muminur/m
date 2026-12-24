@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LibraryList } from "@/components/library/LibraryList";
 import { useLibraryStore } from "@/stores/libraryStore";
 import type { Transcript, TranscriptSort } from "@/lib/types";
+import "@/i18n";
 
 // Mock Tauri APIs
 vi.mock("@tauri-apps/api/core", () => ({
@@ -20,14 +21,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 const dialogConfirm = vi.fn<(message: string, options?: unknown) => Promise<boolean>>();
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   confirm: (message: string, options?: unknown) => dialogConfirm(message, options),
-}));
-
-// Mock i18n
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: unknown) => (typeof options === "string" ? options : key),
-    i18n: { language: "en", changeLanguage: vi.fn() },
-  }),
 }));
 
 // The store with its real actions, captured before any test replaces them.
@@ -85,15 +78,15 @@ describe("LibraryList", () => {
     setStoreState({ transcripts: [] });
     renderWithRouter(<LibraryList />);
 
-    expect(screen.getByText("library.empty")).toBeInTheDocument();
-    expect(screen.getByText("library.empty_hint")).toBeInTheDocument();
+    expect(screen.getByText("No transcripts yet")).toBeInTheDocument();
+    expect(screen.getByText("Drop an audio file or start recording")).toBeInTheDocument();
   });
 
   it("shows loading state", () => {
     setStoreState({ isLoading: true });
     renderWithRouter(<LibraryList />);
 
-    expect(screen.getByText("library.loading")).toBeInTheDocument();
+    expect(screen.getByText("Loading transcripts...")).toBeInTheDocument();
   });
 
   it("shows error state", () => {
@@ -243,10 +236,10 @@ describe("LibraryList permanent delete", () => {
     clickDelete();
     await act(async () => {});
 
-    expect(dialogConfirm).toHaveBeenCalledExactlyOnceWith("library.delete_confirm_message", {
-      title: "library.delete_confirm_title",
-      kind: "warning",
-    });
+    expect(dialogConfirm).toHaveBeenCalledExactlyOnceWith(
+      "Permanently delete this transcript? This cannot be undone.",
+      { title: "Delete permanently", kind: "warning" }
+    );
   });
 
   it("deletes once, and only after a yes", async () => {
@@ -313,11 +306,11 @@ describe("LibraryList load more", () => {
     await screen.findByText("Transcript 1");
     expect(screen.queryByText("Transcript 3")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "library.load_more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
 
     expect(await screen.findByText("Transcript 3")).toBeInTheDocument();
     expect(screen.getByText("Transcript 1")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "library.load_more" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
   it("says so when the next page cannot be loaded and lets the user retry", async () => {
@@ -325,12 +318,14 @@ describe("LibraryList load more", () => {
     renderWithRouter(<LibraryList />);
     await screen.findByText("Transcript 1");
 
-    fireEvent.click(screen.getByRole("button", { name: "library.load_more" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("library.load_more_failed");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load more transcripts: database is locked"
+    );
     expect(screen.getByText("Transcript 1")).toBeInTheDocument();
 
     failNextPage = false;
-    fireEvent.click(screen.getByRole("button", { name: "library.load_more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(await screen.findByText("Transcript 3")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

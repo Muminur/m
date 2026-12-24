@@ -81,7 +81,7 @@ export function TranscriptView({
         <button
           onClick={toggleCompact}
           className="p-1 rounded hover:bg-accent text-muted-foreground"
-          title={compactMode ? "Show timestamps" : "Hide timestamps"}
+          title={t(compactMode ? "transcript.show_timestamps" : "transcript.hide_timestamps")}
         >
           {compactMode ? <Eye size={14} /> : <EyeOff size={14} />}
         </button>
@@ -244,6 +244,7 @@ function InlineSegmentEditor({
   onSave: (segmentId: string, text: string) => Promise<void>;
   onDone: (segmentId: string) => void;
 }) {
+  const { t } = useTranslation();
   const [draftText, setDraftText] = useState(segment.text);
   const [isSaving, setIsSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -256,7 +257,7 @@ function InlineSegmentEditor({
     if (isSaving) return;
     const text = draftText.trim();
     if (!text) {
-      setEditError("Segment text cannot be empty");
+      setEditError(t("editor.segment_empty"));
       return;
     }
     if (segment.text === text) {
@@ -286,7 +287,7 @@ function InlineSegmentEditor({
         <input
           autoFocus
           type="text"
-          aria-label="Edit segment text"
+          aria-label={t("editor.segment_text")}
           value={draftText}
           disabled={isSaving}
           onChange={(event) => setDraftText(event.target.value)}
@@ -307,7 +308,7 @@ function InlineSegmentEditor({
           onClick={() => void save()}
           className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-50"
         >
-          {isSaving ? "Saving…" : "Save"}
+          {t(isSaving ? "common.saving" : "common.save")}
         </button>
         <button
           type="button"
@@ -315,7 +316,7 @@ function InlineSegmentEditor({
           onClick={cancel}
           className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent disabled:opacity-50"
         >
-          Cancel
+          {t("common.cancel")}
         </button>
       </div>
       {editError && (

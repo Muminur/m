@@ -48,7 +48,7 @@ function normalizeLevel(db: number | undefined): number {
  * window): record/stop button + live level meter + elapsed timer.
  */
 export function FloatingRecorder() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<BackendStatus>("idle");
   const [durationMs, setDurationMs] = useState(0);
   const [level, setLevel] = useState(0); // normalized 0..1
@@ -66,6 +66,16 @@ export function FloatingRecorder() {
   useEffect(() => {
     void usePlatformStore.getState().load();
   }, []);
+
+  // It also has its own translator, and it is opened with the app, before the
+  // user picks a language in the main window. That choice is saved in storage.
+  useEffect(() => {
+    const follow = (event: StorageEvent) => {
+      if (event.key === "i18nextLng" && event.newValue) void i18n.changeLanguage(event.newValue);
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, [i18n]);
 
   // Diagnostic beacon: confirm the float webview actually mounted and rendered
   // the FloatingRecorder view (not the main app) via a backend log line.
@@ -190,7 +200,7 @@ export function FloatingRecorder() {
               data-tauri-drag-region
               className="flex h-8 items-center gap-[3px]"
               role="img"
-              aria-label={isRecording ? "Audio input level" : "Idle"}
+              aria-label={t(isRecording ? "floating.level" : "floating.idle")}
             >
               {phasesRef.current.map((_, i) => (
                 <span
@@ -209,7 +219,7 @@ export function FloatingRecorder() {
               data-tauri-drag-region
               className="min-w-[3.25rem] text-right font-mono text-xs tabular-nums text-white/90"
             >
-              {isRecording ? formatDuration(durationMs, t) : isStopping ? "…" : "Ready"}
+              {isRecording ? formatDuration(durationMs, t) : isStopping ? "…" : t("floating.ready")}
             </span>
           </>
         )}

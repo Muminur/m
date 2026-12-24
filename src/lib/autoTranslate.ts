@@ -53,10 +53,7 @@ async function setupListeners(): Promise<void> {
     // is absent (e.g. a manual Translate click before download). Prompt rather
     // than fail silently.
     const unlistenMissing = await listen("translation:model-missing", () => {
-      toast.warning(
-        "The translation model isn't downloaded. Open Settings → Translation to download it.",
-        { duration: 8000 }
-      );
+      toast.warning(i18n.t("auto_translate.model_missing"), { duration: 8000 });
     });
 
     removeListeners = () => {
@@ -146,10 +143,7 @@ async function handleTranscriptionComplete(transcriptId: string): Promise<void> 
     const ready = models.some((m) => m.isDownloaded);
     if (!ready) {
       if (canTranslateOffline()) {
-        toast.warning(
-          "Auto-translate is on, but the translation model isn't downloaded. Open Settings → Translation to download it.",
-          { duration: 8000 }
-        );
+        toast.warning(i18n.t("auto_translate.model_missing_enabled"), { duration: 8000 });
       } else {
         reportUnsupported();
       }

@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useMemo, useId } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -147,20 +147,21 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
       if (!usePlatformStore.getState().transcription) return;
       setFileError(null);
       if (isWma(name)) {
-        setFileError(
-          "WMA files are not supported. Please convert to MP3, WAV, M4A, FLAC, OGG, or OGA."
-        );
+        setFileError(t("drop_zone.wma"));
         return;
       }
       if (!isAccepted(name)) {
         setFileError(
-          `Unsupported format ".${getExtension(name)}". Accepted: ${ACCEPTED_EXTENSIONS.join(", ")}.`
+          t("drop_zone.unsupported", {
+            extension: getExtension(name),
+            accepted: ACCEPTED_EXTENSIONS.join(", "),
+          })
         );
         return;
       }
       selectFile({ path, name });
     },
-    [selectFile]
+    [selectFile, t]
   );
 
   useEffect(() => {
@@ -236,7 +237,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
       multiple: false,
       filters: [
         {
-          name: "Audio files",
+          name: t("drop_zone.audio_files"),
           extensions: ACCEPTED_EXTENSIONS,
         },
       ],
@@ -276,15 +277,13 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   const isTranscribing = isFileJobActive(fileJob);
   const transcribeError = fileJob?.rejectedBusy
     ? t("transcription_jobs.busy")
-    : (fileJob?.error ?? (fileJob?.status === "cancelled" ? "Transcription was cancelled." : null));
+    : (fileJob?.error ?? (fileJob?.status === "cancelled" ? t("transcription.cancelled") : null));
 
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="sticky top-0 bg-background border-b border-border px-6 py-4 pt-10">
-        <h1 className="text-lg font-semibold">Transcribe</h1>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Drop an audio file or click to select
-        </p>
+        <h1 className="text-lg font-semibold">{t("drop_zone.title")}</h1>
+        <p className="text-xs text-muted-foreground mt-0.5">{t("drop_zone.subtitle")}</p>
       </div>
 
       <div className="flex-1 px-6 py-6 flex flex-col gap-6 max-w-2xl">
@@ -318,7 +317,9 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               <div className="text-center">
                 <p className="text-sm font-medium text-foreground">{selectedFile.name}</p>
                 {!unavailable && (
-                  <p className="text-xs text-muted-foreground mt-0.5">Click to change file</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {t("drop_zone.change_file")}
+                  </p>
                 )}
               </div>
             </>
@@ -327,7 +328,10 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               <Upload size={36} strokeWidth={1} className="text-muted-foreground" />
               <div className="text-center">
                 <p className="text-sm text-muted-foreground">
-                  Drop audio file here or <span className="text-primary font-medium">browse</span>
+                  <Trans
+                    i18nKey="drop_zone.drop_here"
+                    components={{ browse: <span className="text-primary font-medium" /> }}
+                  />
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">MP3, WAV, M4A, FLAC, OGG, OGA</p>
               </div>
@@ -347,7 +351,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         <div className="rounded-lg border border-border p-4 space-y-2">
           <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
             <Youtube size={13} />
-            Import from YouTube
+            {t("youtube.title")}
           </p>
           <div className="flex gap-2">
             <input
@@ -368,10 +372,10 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               {isImportingYt ? (
                 <>
                   <Loader2 size={11} className="animate-spin" />
-                  Importing…
+                  {t("youtube.importing")}
                 </>
               ) : (
-                "Import"
+                t("youtube.import")
               )}
             </button>
           </div>
@@ -389,7 +393,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         {/* Settings */}
         {!noModels && (
           <div className="rounded-lg border border-border p-4 space-y-1">
-            <p className="text-xs font-medium text-muted-foreground mb-3">Settings</p>
+            <p className="text-xs font-medium text-muted-foreground mb-3">{t("settings.title")}</p>
             <TranscriptionSettings
               params={params}
               onChange={setParams}
@@ -402,11 +406,12 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
 
         {noModels && !unavailable && (
           <div className="rounded-md bg-accent/50 border border-border px-3 py-2 text-sm text-muted-foreground">
-            No models downloaded.{" "}
-            <Link to="/models" className="text-primary underline underline-offset-2">
-              Download a model
-            </Link>{" "}
-            to get started.
+            <Trans
+              i18nKey="drop_zone.no_models"
+              components={{
+                models: <Link to="/models" className="text-primary underline underline-offset-2" />,
+              }}
+            />
           </div>
         )}
 
@@ -424,7 +429,9 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground flex items-center gap-1.5">
                 <Loader2 size={11} className="animate-spin" />
-                {fileJob.cancelRequested ? t("transcription_jobs.cancelling") : "Transcribing…"}
+                {fileJob.cancelRequested
+                  ? t("transcription_jobs.cancelling")
+                  : t("transcription.in_progress")}
               </span>
               <span className="flex items-center gap-3">
                 <span className="text-xs text-muted-foreground">
@@ -465,7 +472,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
             "hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed",
           ].join(" ")}
         >
-          {isTranscribing ? "Transcribing…" : "Transcribe"}
+          {t(isTranscribing ? "transcription.in_progress" : "transcript.transcribe")}
         </button>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { FindReplace, type FindMatch } from "@/components/editor/FindReplace";
 import { TranscriptView } from "@/components/editor/TranscriptView";
 import { Waveform, type WaveformHandle } from "@/components/editor/Waveform";
 import type { Segment } from "@/lib/types";
+import "@/i18n";
 
 const { mockPlayerSeek } = vi.hoisted(() => ({
   mockPlayerSeek: vi.fn(),
@@ -19,12 +20,6 @@ vi.mock("@/hooks/usePlayer", () => ({
     togglePlay: vi.fn(),
     seekTo: mockPlayerSeek,
     setPlaybackRate: vi.fn(),
-  }),
-}));
-
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (_key: string, fallback?: string) => fallback ?? _key,
   }),
 }));
 

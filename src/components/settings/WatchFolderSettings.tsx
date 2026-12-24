@@ -291,7 +291,7 @@ export function WatchFolderSettings() {
                         )}
                       {TRANSCRIPTION_LANGUAGES.map((language) => (
                         <option key={language.value} value={language.value}>
-                          {language.label}
+                          {t(language.nameKey)}
                         </option>
                       ))}
                     </select>

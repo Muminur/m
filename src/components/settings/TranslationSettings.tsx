@@ -1,4 +1,5 @@
 import { useEffect, useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Download, Trash2, CheckCircle } from "lucide-react";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTranslationModelStore } from "@/stores/translationModelStore";
@@ -16,6 +17,7 @@ import { useUnavailableReason } from "@/hooks/useUnavailableReason";
  * commands and the `translation-model:*` progress events.
  */
 export function TranslationSettings() {
+  const { t } = useTranslation();
   const { settings, updateSettings } = useSettingsStore();
   const { models, downloadProgress, error, loadModels, downloadModel, deleteModel } =
     useTranslationModelStore();
@@ -33,10 +35,9 @@ export function TranslationSettings() {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-medium">Translation</h3>
+        <h3 className="text-sm font-medium">{t("translation_settings.title")}</h3>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Automatically translate a recording into a fixed language once it finishes transcribing,
-          using the offline NLLB model.
+          {t("translation_settings.description")}
         </p>
       </div>
 
@@ -60,12 +61,14 @@ export function TranslationSettings() {
             });
           }}
         />
-        <span className="text-sm">Auto-translate after transcription</span>
+        <span className="text-sm">{t("translation_settings.auto")}</span>
       </label>
 
       {/* Target language */}
       <div className="flex items-center gap-3">
-        <label className="text-xs text-muted-foreground w-24 flex-none">Target language</label>
+        <label className="text-xs text-muted-foreground w-24 flex-none">
+          {t("translation_settings.target")}
+        </label>
         <select
           className="flex-1 text-sm bg-background border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
           value={targetLang}
@@ -79,7 +82,7 @@ export function TranslationSettings() {
         >
           {TRANSLATION_LANGUAGES.map((l) => (
             <option key={l.value} value={l.value}>
-              {l.label}
+              {t(l.nameKey)}
             </option>
           ))}
         </select>
@@ -87,7 +90,9 @@ export function TranslationSettings() {
 
       {/* Model manager */}
       <div className="space-y-2">
-        <h4 className="text-xs font-medium text-muted-foreground">Translation model</h4>
+        <h4 className="text-xs font-medium text-muted-foreground">
+          {t("translation_settings.model")}
+        </h4>
 
         {error && (
           <div className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2 text-xs text-destructive">
@@ -96,7 +101,7 @@ export function TranslationSettings() {
         )}
 
         {models.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No translation models registered.</p>
+          <p className="text-xs text-muted-foreground">{t("translation_settings.no_models")}</p>
         ) : (
           <div className="space-y-2">
             {models.map((m) => {
@@ -121,7 +126,7 @@ export function TranslationSettings() {
                         className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive transition-colors flex-none"
                       >
                         <Trash2 size={12} />
-                        Delete
+                        {t("models.delete")}
                       </button>
                     ) : (
                       <button
@@ -132,7 +137,7 @@ export function TranslationSettings() {
                         className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors font-medium flex-none disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Download size={12} />
-                        Download
+                        {t("models.download")}
                       </button>
                     )}
                   </div>
@@ -147,7 +152,7 @@ export function TranslationSettings() {
                   ) : m.isDownloaded ? (
                     <div className="flex items-center gap-1.5 text-xs text-green-500">
                       <CheckCircle size={12} strokeWidth={2} />
-                      <span>Downloaded</span>
+                      <span>{t("models.downloaded")}</span>
                     </div>
                   ) : null}
                 </div>

@@ -6,6 +6,7 @@ import {
   DEFAULT_PARAMS,
   type TranscriptionParams,
 } from "@/components/transcription/transcriptionParams";
+import "@/i18n";
 
 /** Holds the parameters the way the drop zone does. */
 function Harness({

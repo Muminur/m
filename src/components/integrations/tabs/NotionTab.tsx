@@ -121,7 +121,7 @@ export function NotionTab({
           type="text"
           value={notionDbId}
           onChange={(e) => setNotionDbId(e.target.value)}
-          placeholder="e.g. 8a2b3c4d5e6f..."
+          placeholder={t("integrations.database_id_example")}
           className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
         />
       </div>

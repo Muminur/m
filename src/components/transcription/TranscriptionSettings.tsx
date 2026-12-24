@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { WhisperModel } from "@/lib/types";
 import { TRANSCRIPTION_LANGUAGES } from "@/constants/transcriptionLanguages";
@@ -22,6 +23,7 @@ export function TranscriptionSettings({
   selectedModelId,
   onModelChange,
 }: TranscriptionSettingsProps) {
+  const { t } = useTranslation();
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const downloadedModels = models.filter((m) => m.isDownloaded);
@@ -40,7 +42,9 @@ export function TranscriptionSettings({
     <div className="space-y-3">
       {/* Model selector */}
       <div className="flex items-center gap-3">
-        <label className="text-xs text-muted-foreground w-20 flex-none">Model</label>
+        <label className="text-xs text-muted-foreground w-20 flex-none">
+          {t("transcription_settings.model")}
+        </label>
         <select
           className="flex-1 text-sm bg-background border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
           value={selectedModelId}
@@ -48,7 +52,7 @@ export function TranscriptionSettings({
         >
           {downloadedModels.length === 0 && (
             <option value="" disabled>
-              No models downloaded
+              {t("transcription_settings.no_models")}
             </option>
           )}
           {downloadedModels.map((m) => (
@@ -62,7 +66,9 @@ export function TranscriptionSettings({
 
       {/* Language selector */}
       <div className="flex items-center gap-3">
-        <label className="text-xs text-muted-foreground w-20 flex-none">Language</label>
+        <label className="text-xs text-muted-foreground w-20 flex-none">
+          {t("transcription_settings.language")}
+        </label>
         <select
           className="flex-1 text-sm bg-background border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
           value={params.language ?? "auto"}
@@ -70,7 +76,7 @@ export function TranscriptionSettings({
         >
           {TRANSCRIPTION_LANGUAGES.map((l) => (
             <option key={l.value} value={l.value}>
-              {l.label}
+              {t(l.nameKey)}
             </option>
           ))}
         </select>
@@ -78,7 +84,9 @@ export function TranscriptionSettings({
 
       {/* Translate toggle */}
       <div className="flex items-center gap-3">
-        <label className="text-xs text-muted-foreground w-20 flex-none">Translate</label>
+        <label className="text-xs text-muted-foreground w-20 flex-none">
+          {t("transcription_settings.translate")}
+        </label>
         <label className="flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
@@ -86,7 +94,9 @@ export function TranscriptionSettings({
             checked={params.translate}
             onChange={(e) => update("translate", e.target.checked)}
           />
-          <span className="text-xs text-muted-foreground">Translate to English</span>
+          <span className="text-xs text-muted-foreground">
+            {t("transcription_settings.translate_to_english")}
+          </span>
         </label>
       </div>
 
@@ -97,14 +107,16 @@ export function TranscriptionSettings({
         onClick={() => setAdvancedOpen((v) => !v)}
       >
         {advancedOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        Advanced
+        {t("transcription_settings.advanced")}
       </button>
 
       {advancedOpen && (
         <div className="space-y-3 pl-2 border-l border-border">
           {/* Beam size */}
           <div className="flex items-center gap-3">
-            <label className="text-xs text-muted-foreground w-20 flex-none">Beam size</label>
+            <label className="text-xs text-muted-foreground w-20 flex-none">
+              {t("transcription_settings.beam_size")}
+            </label>
             <div className="flex items-center gap-2 flex-1">
               <input
                 type="range"
@@ -121,7 +133,9 @@ export function TranscriptionSettings({
 
           {/* Temperature */}
           <div className="flex items-center gap-3">
-            <label className="text-xs text-muted-foreground w-20 flex-none">Temperature</label>
+            <label className="text-xs text-muted-foreground w-20 flex-none">
+              {t("transcription_settings.temperature")}
+            </label>
             <div className="flex items-center gap-2 flex-1">
               <input
                 type="range"
@@ -140,24 +154,28 @@ export function TranscriptionSettings({
 
           {/* Word timestamps */}
           <div className="flex items-center gap-3">
-            <label className="text-xs text-muted-foreground w-20 flex-none">Timestamps</label>
+            <label className="text-xs text-muted-foreground w-20 flex-none">
+              {t("transcription_settings.timestamps")}
+            </label>
             <label
               className="flex items-center gap-2 cursor-not-allowed opacity-60"
-              title="Word-level timestamp extraction is not available yet"
+              title={t("transcription_settings.word_timestamps_unavailable")}
             >
               <input type="checkbox" className="accent-primary" checked={false} disabled readOnly />
               <span className="text-xs text-muted-foreground">
-                Word-level timestamps (coming soon)
+                {t("transcription_settings.word_timestamps")}
               </span>
             </label>
           </div>
 
           {/* Initial prompt */}
           <div className="flex items-start gap-3">
-            <label className="text-xs text-muted-foreground w-20 flex-none pt-1">Prompt</label>
+            <label className="text-xs text-muted-foreground w-20 flex-none pt-1">
+              {t("transcription_settings.prompt")}
+            </label>
             <textarea
               rows={2}
-              placeholder="Optional initial prompt…"
+              placeholder={t("transcription_settings.prompt_placeholder")}
               className="flex-1 text-sm bg-background border border-border rounded-md px-2 py-1.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary resize-none"
               value={params.initialPrompt ?? ""}
               onChange={(e) => update("initialPrompt", e.target.value.trim() || null)}

@@ -95,8 +95,6 @@ const MAX_EARLY_TERMINALS = 32;
 /** Waits before trying a busy start again; after these, every BUSY_POLL_MS. */
 const BUSY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
 const BUSY_POLL_MS = 30_000;
-const NO_MODEL_MESSAGE = "No transcription model downloaded. Open Models to download one.";
-const CANCELLED_MESSAGE = "Transcription was cancelled.";
 
 /** Requests the backend has not accepted yet; the first is the next to start. */
 const waiting: Request[] = [];
@@ -218,7 +216,8 @@ async function attempt(request: Request): Promise<Attempt> {
     if (request.cancelled) return "gone";
     if (!model) {
       console.warn("[autoTranscribe] no downloaded model found");
-      giveUp(request, NO_MODEL_MESSAGE, NO_MODEL_MESSAGE, 8000);
+      const noModel = i18n.t("transcription.no_model");
+      giveUp(request, noModel, noModel, 8000);
       return "gone";
     }
 
@@ -248,7 +247,7 @@ async function attempt(request: Request): Promise<Attempt> {
     }
     console.error("[autoTranscribe] could not start:", error);
     const message = formatError(error);
-    giveUp(request, message, `Transcription failed: ${message}`, 10000);
+    giveUp(request, message, i18n.t("transcription.failed", { error: message }), 10000);
     return "gone";
   }
 }
@@ -324,7 +323,7 @@ function announceNoEngine(): BackgroundTranscriptionStart {
 function dropCancelled(request: Request) {
   if (!waiting.includes(request)) return;
   dequeue(request);
-  toast.info(CANCELLED_MESSAGE, { duration: 6000 });
+  toast.info(i18n.t("transcription.cancelled"), { duration: 6000 });
   request.settle({ status: "cancelled" });
 }
 
@@ -381,7 +380,9 @@ function follow(request: Request, result: TranscribeFileResult, model: WhisperMo
       progress: 0,
     });
   }
-  toast.info(`Transcribing with ${model.displayName}…`, { duration: 3000 });
+  toast.info(i18n.t("transcription.starting_with_model", { model: model.displayName }), {
+    duration: 3000,
+  });
   request.settle({ status: "started", jobId: job.jobId });
 
   // A very short clip can end before the start command is answered.
@@ -422,12 +423,12 @@ function conclude(job: Job, terminal: TerminalEvent) {
   } else if (terminal.kind === "error") {
     const message = formatError(terminal.payload.error);
     console.error("[autoTranscribe] transcription failed:", message);
-    toast.error(`Transcription failed: ${message}`, {
+    toast.error(i18n.t("transcription.failed", { error: message }), {
       duration: 10000,
       id: transcriptionErrorToastId(job.jobId),
     });
   } else {
-    toast.info(CANCELLED_MESSAGE, { duration: 6000 });
+    toast.info(i18n.t("transcription.cancelled"), { duration: 6000 });
   }
 }
 

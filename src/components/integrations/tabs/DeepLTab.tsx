@@ -116,7 +116,7 @@ export function DeepLTab({
         >
           {DEEPL_LANGUAGES.map((lang) => (
             <option key={lang.value} value={lang.value}>
-              {lang.label} ({lang.value})
+              {t(lang.nameKey)} ({lang.value})
             </option>
           ))}
         </select>

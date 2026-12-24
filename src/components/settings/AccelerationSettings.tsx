@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "@/stores/settingsStore";
 import type { AccelerationBackend } from "@/lib/types";
@@ -12,32 +13,8 @@ interface Option {
   disabledReason?: string;
 }
 
-const OPTIONS: Option[] = [
-  {
-    value: "auto",
-    label: "Auto",
-    description: "Use the fastest available backend (recommended)",
-  },
-  {
-    value: "cpu",
-    label: "CPU Only",
-    description: "Software inference — no GPU required",
-  },
-  {
-    value: "metal",
-    label: "Metal (GPU)",
-    description: "Apple GPU acceleration via Metal",
-  },
-  {
-    value: "core_ml",
-    label: "CoreML + ANE",
-    description: "Apple Neural Engine — fastest on Apple Silicon",
-    disabled: true,
-    disabledReason: "Coming soon — requires model packages not yet available",
-  },
-];
-
 export function AccelerationSettings() {
+  const { t } = useTranslation();
   const { settings, updateSettings } = useSettingsStore();
   const current = settings?.accelerationBackend ?? "auto";
   const [metalAvailable, setMetalAvailable] = useState<boolean | null>(null);
@@ -56,25 +33,31 @@ export function AccelerationSettings() {
     };
   }, []);
 
-  const options = OPTIONS.map((option) => {
-    if (option.value !== "metal") return option;
-    return {
-      ...option,
+  const options: Option[] = [
+    { value: "auto", label: t("acceleration.auto"), description: t("acceleration.auto_hint") },
+    { value: "cpu", label: t("acceleration.cpu"), description: t("acceleration.cpu_hint") },
+    {
+      value: "metal",
+      label: t("acceleration.metal"),
+      description: t("acceleration.metal_hint"),
       disabled: metalAvailable !== true,
       disabledReason:
-        metalAvailable === null
-          ? "Checking hardware support..."
-          : "Unavailable — Metal requires an Apple Silicon Mac",
-    };
-  });
+        metalAvailable === null ? t("acceleration.checking") : t("acceleration.metal_unavailable"),
+    },
+    {
+      value: "core_ml",
+      label: t("acceleration.core_ml"),
+      description: t("acceleration.core_ml_hint"),
+      disabled: true,
+      disabledReason: t("acceleration.coming_soon"),
+    },
+  ];
 
   return (
     <div className="space-y-3">
       <div>
-        <h3 className="text-sm font-medium">Acceleration Backend</h3>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Controls how transcription inference is executed. Auto is recommended.
-        </p>
+        <h3 className="text-sm font-medium">{t("acceleration.title")}</h3>
+        <p className="text-xs text-muted-foreground mt-0.5">{t("acceleration.description")}</p>
       </div>
 
       <div className="space-y-2">
@@ -114,8 +97,7 @@ export function AccelerationSettings() {
 
       {current === "metal" && metalAvailable === false && (
         <p className="text-xs text-amber-600 dark:text-amber-400">
-          Metal is unavailable on this device. Transcription will use the CPU until you select Auto
-          or CPU Only.
+          {t("acceleration.metal_fallback")}
         </p>
       )}
     </div>

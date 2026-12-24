@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useRecordingStore, type StopRecordingResult } from "@/stores/recordingStore";
 import { handleRecordingStopped } from "./onRecordingStopped";
 import { startTranscriptionInBackground } from "./autoTranscribe";
+import i18n from "@/i18n";
 
 export type NavigateFn = (path: string) => void;
 
@@ -43,7 +44,7 @@ export async function initTrayBridge(navigate: NavigateFn): Promise<() => void> 
     // the resulting "stopped" event with the audio path + transcript id.
     listen<StopRecordingResult>("tray://record/stopped", handleStopped),
     listen<string>("tray://record/stop-failed", (event) => {
-      toast.error(`Failed to stop recording: ${event.payload}`, { duration: 8000 });
+      toast.error(i18n.t("recording.stop_failed", { error: event.payload }), { duration: 8000 });
     }),
   ]);
 
@@ -61,7 +62,7 @@ async function handleStart() {
   await startRecording();
   const post = useRecordingStore.getState();
   if (post.error) {
-    toast.error(`Failed to start recording: ${post.error}`);
+    toast.error(i18n.t("recording.start_failed", { error: post.error }));
   }
 }
 

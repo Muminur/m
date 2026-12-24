@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useId, memo } from "react";
+import { useTranslation } from "react-i18next";
 import { Star, Download, Trash2, X, CheckCircle } from "lucide-react";
 import { useModelStore } from "@/stores/modelStore";
 import { PlatformNotice } from "@/components/common/PlatformNotice";
@@ -6,6 +7,7 @@ import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 import type { WhisperModel } from "@/lib/types";
 
 export function ModelManager() {
+  const { t } = useTranslation();
   const models = useModelStore((s) => s.models);
   const downloadProgress = useModelStore((s) => s.downloadProgress);
   const isLoading = useModelStore((s) => s.isLoading);
@@ -32,10 +34,8 @@ export function ModelManager() {
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="sticky top-0 bg-background border-b border-border px-6 py-4 pt-10">
-        <h1 className="text-lg font-semibold">Models</h1>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Download and manage Whisper models for transcription
-        </p>
+        <h1 className="text-lg font-semibold">{t("models.title")}</h1>
+        <p className="text-xs text-muted-foreground mt-0.5">{t("models.subtitle")}</p>
       </div>
 
       <div className="flex-1 px-6 py-4">
@@ -53,7 +53,7 @@ export function ModelManager() {
 
         {isLoading && models.length === 0 ? (
           <div className="flex items-center justify-center h-32 text-muted-foreground">
-            <span className="text-sm">Loading models…</span>
+            <span className="text-sm">{t("models.loading")}</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -102,6 +102,7 @@ function ModelCard({
   onSetDefault,
   unavailableId,
 }: ModelCardProps) {
+  const { t } = useTranslation();
   const isDownloading = progress !== undefined;
   const percentage = progress ? Math.min(progress.percentage * 100, 100) : 0;
   const handleDownload = useCallback(() => onDownload(model.id), [onDownload, model.id]);
@@ -121,7 +122,7 @@ function ModelCard({
           </div>
           {model.supportsEnOnly && (
             <span className="inline-block mt-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent text-muted-foreground">
-              English only
+              {t("models.english_only")}
             </span>
           )}
         </div>
@@ -129,7 +130,7 @@ function ModelCard({
         {/* Default star */}
         <button
           type="button"
-          title={model.isDefault ? "Default model" : "Set as default"}
+          title={t(model.isDefault ? "models.default_model" : "models.set_default")}
           onClick={handleSetDefault}
           disabled={!model.isDownloaded || model.isDefault}
           className={[
@@ -148,7 +149,7 @@ function ModelCard({
         {isDownloading ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Downloading…</span>
+              <span className="text-xs text-muted-foreground">{t("models.downloading")}</span>
               <span className="text-xs text-muted-foreground">{percentage.toFixed(0)}%</span>
             </div>
             <div className="bg-primary/20 rounded-full h-1">
@@ -164,10 +165,10 @@ function ModelCard({
         ) : model.isDownloaded ? (
           <div className="flex items-center gap-1.5 text-xs text-green-500">
             <CheckCircle size={12} strokeWidth={2} />
-            <span>Downloaded</span>
+            <span>{t("models.downloaded")}</span>
           </div>
         ) : (
-          <span className="text-xs text-muted-foreground">Not downloaded</span>
+          <span className="text-xs text-muted-foreground">{t("models.not_downloaded")}</span>
         )}
       </div>
 
@@ -180,7 +181,7 @@ function ModelCard({
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive transition-colors"
           >
             <X size={12} />
-            Cancel
+            {t("common.cancel")}
           </button>
         ) : model.isDownloaded ? (
           <button
@@ -189,7 +190,7 @@ function ModelCard({
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive transition-colors"
           >
             <Trash2 size={12} />
-            Delete
+            {t("models.delete")}
           </button>
         ) : (
           <button
@@ -200,7 +201,7 @@ function ModelCard({
             className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Download size={12} />
-            Download
+            {t("models.download")}
           </button>
         )}
       </div>

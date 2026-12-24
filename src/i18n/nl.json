@@ -22,7 +22,22 @@
     "load_more_failed": "Laden van meer transcripties mislukt: {{error}}",
     "delete_confirm_title": "Definitief verwijderen",
     "delete_confirm_message": "Dit transcript definitief verwijderen? Dit kan niet ongedaan worden gemaakt.",
-    "empty_hint_record": "Start een opname"
+    "empty_hint_record": "Start een opname",
+    "sort_date": "Datum",
+    "sort_title": "Titel",
+    "sort_duration": "Duur",
+    "sort_language": "Taal",
+    "restore": "Transcript herstellen",
+    "restore_named": "{{title}} herstellen",
+    "delete_permanently": "Definitief verwijderen",
+    "delete_permanently_named": "{{title}} definitief verwijderen",
+    "star": "Transcript als favoriet markeren",
+    "unstar": "Uit favorieten verwijderen",
+    "star_named": "{{title}} als favoriet markeren",
+    "unstar_named": "{{title}} uit favorieten verwijderen",
+    "trash": "Naar de prullenbak verplaatsen",
+    "trash_named": "{{title}} naar de prullenbak verplaatsen",
+    "select_prompt": "Selecteer een transcript om te bekijken"
   },
   "recording": {
     "start": "Opname starten",
@@ -34,22 +49,49 @@
     "both": "Microfoon + Systeem",
     "error_saved": "Probleem met de opname. Het opgenomen geluid is opgeslagen.",
     "error_not_saved": "De opname kon niet worden opgeslagen.",
-    "device_not_connected": "{{device}} (niet aangesloten)"
+    "device_not_connected": "{{device}} (niet aangesloten)",
+    "title": "Opname",
+    "subtitle": "Neem geluid op van de microfoon of het systeem",
+    "audio_source": "Audiobron",
+    "source_system": "Systeem",
+    "source_both": "Beide",
+    "system_unsupported": "Systeemgeluid opnemen wordt op dit platform niet ondersteund",
+    "system_unavailable": "Systeemgeluid en gecombineerd opnemen zijn niet beschikbaar op dit platform. Gebruik de microfoon.",
+    "level": "Niveau",
+    "stop_short": "Stoppen",
+    "in_progress": "Bezig met opnemen...",
+    "paused": "Gepauzeerd",
+    "input_device": "Invoerapparaat",
+    "no_input_devices": "Geen invoerapparaten gevonden",
+    "default_device": "Standaardapparaat",
+    "device_default": "{{device}} (standaard)",
+    "stop_failed": "Opname stoppen mislukt: {{error}}",
+    "start_failed": "Opname starten mislukt: {{error}}"
   },
   "floating": {
     "start_failed": "Starten mislukt",
     "stop_failed": "Stoppen mislukt",
     "start": "Opname starten",
     "stop": "Opname stoppen",
-    "stop_and_transcribe": "Opname stoppen en transcriberen"
+    "stop_and_transcribe": "Opname stoppen en transcriberen",
+    "level": "Invoerniveau",
+    "idle": "Inactief",
+    "ready": "Gereed"
   },
   "models": {
     "download": "Downloaden",
     "delete": "Verwijderen",
     "set_default": "Als standaard instellen",
-    "downloading": "Downloaden...",
+    "downloading": "Downloaden…",
     "downloaded": "Gedownload",
-    "default": "Standaard"
+    "default": "Standaard",
+    "title": "Modellen",
+    "subtitle": "Whisper-modellen voor transcriptie downloaden en beheren",
+    "loading": "Modellen laden…",
+    "english_only": "Alleen Engels",
+    "speaker_diarization": "Sprekerherkenning",
+    "default_model": "Standaardmodel",
+    "not_downloaded": "Niet gedownload"
   },
   "settings": {
     "title": "Instellingen",
@@ -78,7 +120,7 @@
   "ai": {
     "title": "AI-assistent",
     "subtitle": "Samenvattingen en prompts zijn in deze versie niet beschikbaar.",
-    "description": "Transcripten hebben nog geen AI-acties. Open er een vanuit de Bibliotheek om het te lezen of om zoeken en vervangen te gebruiken. Op macOS kan de knop Translated het offline vertalen.",
+    "description": "Transcripten hebben nog geen AI-acties. Open er een vanuit de Bibliotheek om het te lezen of om zoeken en vervangen te gebruiken. Op macOS kan de knop Vertaald het offline vertalen.",
     "open_library": "Bibliotheek openen"
   },
   "batch": {
@@ -195,7 +237,8 @@
     "save_secret": "Geheim opslaan",
     "fire_webhook": "Webhook uitvoeren",
     "test_webhook_hint": "Webhook testen (niet beschikbaar in deze versie)",
-    "sending_unavailable": "Een transcript naar Notion, Obsidian of een webhook sturen is in deze versie niet beschikbaar."
+    "sending_unavailable": "Een transcript naar Notion, Obsidian of een webhook sturen is in deze versie niet beschikbaar.",
+    "database_id_example": "bijv. 8a2b3c4d5e6f..."
   },
   "watch_folders": {
     "title": "Gecontroleerde mappen",
@@ -262,15 +305,25 @@
     "job_progress": "Voortgang van de transcriptie",
     "cancel_failed": "De transcriptie kon niet worden geannuleerd: {{error}}",
     "go_to": "Ga naar {{time}}",
-    "edit_segment": "Segment op {{time}} bewerken"
+    "edit_segment": "Segment op {{time}} bewerken",
+    "words_one": "{{count}} woord",
+    "words_other": "{{count}} woorden",
+    "confidence": "Betrouwbaarheid: {{percent}}%",
+    "wait_to_edit": "Wacht tot de transcriptie klaar is voordat u segmenten bewerkt.",
+    "match_gone": "De geselecteerde treffer is niet meer beschikbaar. Zoek opnieuw en probeer het nog eens.",
+    "match_changed": "De geselecteerde treffer is gewijzigd. Zoek opnieuw en probeer het nog eens.",
+    "show_timestamps": "Tijdstempels tonen",
+    "hide_timestamps": "Tijdstempels verbergen"
   },
   "auto_translate": {
     "unsupported": "Automatisch vertalen staat aan, maar offline vertalen is alleen beschikbaar op macOS. Uitschakelen kan in de instellingen.",
-    "failed": "Automatisch vertalen mislukt: {{error}}"
+    "failed": "Automatisch vertalen mislukt: {{error}}",
+    "model_missing": "Het vertaalmodel is niet gedownload. Open Instellingen → Vertaling om het te downloaden.",
+    "model_missing_enabled": "Automatisch vertalen staat aan, maar het vertaalmodel is niet gedownload. Open Instellingen → Vertaling om het te downloaden."
   },
   "translation_model": {
-    "downloading": "Het vertaalmodel is niet gedownload. Het wordt nu gedownload; vertaal opnieuw zodra het klaar is. Instellingen → Translation toont de voortgang.",
-    "in_progress": "Het vertaalmodel wordt al gedownload. Volg de voortgang onder Instellingen → Translation.",
+    "downloading": "Het vertaalmodel is niet gedownload. Het wordt nu gedownload; vertaal opnieuw zodra het klaar is. Instellingen → Vertaling toont de voortgang.",
+    "in_progress": "Het vertaalmodel wordt al gedownload. Volg de voortgang onder Instellingen → Vertaling.",
     "unavailable": "Het vertaalmodel is niet beschikbaar."
   },
   "export": {
@@ -291,7 +344,9 @@
   "about": {
     "title": "Over WhisperDesk",
     "license": "Uitgebracht onder de MIT-licentie",
-    "github": "Bekijk op GitHub"
+    "github": "Bekijk op GitHub",
+    "tagline": "Transcriptie op uw eigen apparaat — alles lokaal",
+    "acknowledgments": "Met dank aan"
   },
   "common": {
     "cancel": "Annuleren",
@@ -301,13 +356,18 @@
     "loading": "Laden...",
     "error": "Fout",
     "success": "Geslaagd",
-    "duration_seconds": "{{seconds}} s"
+    "duration_seconds": "{{seconds}} s",
+    "close": "Sluiten",
+    "saving": "Opslaan…",
+    "unknown_error": "Onbekende fout"
   },
   "player": {
     "play": "Afspelen",
     "pause": "Pauzeren",
     "audio_unavailable": "Het audiobestand kan niet worden geladen. Mogelijk is het verplaatst of verwijderd, of is het niet leesbaar.",
-    "waveform_unavailable": "Voor dit bestand kan geen golfvorm worden getekend. Afspelen werkt nog wel."
+    "waveform_unavailable": "Voor dit bestand kan geen golfvorm worden getekend. Afspelen werkt nog wel.",
+    "back_5s": "5 s terug",
+    "forward_5s": "5 s vooruit"
   },
   "platform": {
     "no_transcription": "Transcriberen is in deze versie niet beschikbaar op {{os}}.",
@@ -327,6 +387,153 @@
     "update_and_ffmpeg": "Werk yt-dlp bij naar {{version}} of nieuwer en installeer ffmpeg.",
     "current_version": "een actuele versie",
     "brew_hint": "Op macOS: brew install yt-dlp ffmpeg",
-    "path_hint": "yt-dlp en ffmpeg moeten geïnstalleerd zijn en in het PATH staan."
+    "path_hint": "yt-dlp en ffmpeg moeten geïnstalleerd zijn en in het PATH staan.",
+    "title": "Importeren van YouTube",
+    "import": "Importeren",
+    "importing": "Importeren…"
+  },
+  "app": {
+    "loading": "Laden…",
+    "page_not_found": "Pagina niet gevonden",
+    "back_to_library": "Terug naar de bibliotheek"
+  },
+  "errors": {
+    "boundary_title": "Er is iets misgegaan",
+    "dismiss": "Sluiten"
+  },
+  "transcription": {
+    "segments": "segmenten",
+    "in_progress": "Bezig met transcriberen…",
+    "view_original": "Origineel",
+    "view_translated": "Vertaald",
+    "starting_with_model": "Transcriberen met {{model}}…",
+    "waiting_for_segments": "Wachten op segmenten…",
+    "failed": "Transcriptie mislukt: {{error}}",
+    "cancelled": "De transcriptie is geannuleerd.",
+    "may_have_stalled": "De transcriptie is mogelijk vastgelopen — controleer het transcript op gedeeltelijke resultaten",
+    "no_model": "Geen transcriptiemodel gedownload. Open Modellen om er een te downloaden."
+  },
+  "performance": {
+    "fallback": "{{requested}} niet beschikbaar — {{actual}} wordt gebruikt",
+    "realtime": "{{factor}}x realtime"
+  },
+  "editor": {
+    "find_placeholder": "Zoeken...",
+    "replace_placeholder": "Vervangen door...",
+    "replace_next": "Vervangen",
+    "replace_all": "Alles vervangen",
+    "case_sensitive": "Hoofdlettergevoelig",
+    "no_results": "Geen resultaten",
+    "previous_match": "Vorige treffer",
+    "next_match": "Volgende treffer",
+    "close_find": "Zoeken en vervangen sluiten",
+    "segment_empty": "De segmenttekst mag niet leeg zijn",
+    "segment_text": "Segmenttekst bewerken"
+  },
+  "translated_view": {
+    "translate": "Vertalen",
+    "translating": "Vertalen...",
+    "translating_segments_one": "{{count}} segment wordt vertaald...",
+    "translating_segments_other": "{{count}} segmenten worden vertaald...",
+    "copy": "Vertaling kopiëren",
+    "copied": "Vertaalde tekst naar het klembord gekopieerd",
+    "copy_failed": "Kopiëren naar het klembord mislukt",
+    "time": "Tijd",
+    "translation_column": "Vertaling ({{language}})",
+    "empty": "Geen segmenten beschikbaar."
+  },
+  "languages": {
+    "auto": "Automatisch herkennen",
+    "ar": "Arabisch",
+    "bn": "Bengaals (Bangla)",
+    "de": "Duits",
+    "en": "Engels",
+    "es": "Spaans",
+    "fr": "Frans",
+    "hi": "Hindi",
+    "it": "Italiaans",
+    "ja": "Japans",
+    "ko": "Koreaans",
+    "nl": "Nederlands",
+    "pl": "Pools",
+    "pt": "Portugees",
+    "ru": "Russisch",
+    "ur": "Urdu",
+    "zh": "Chinees",
+    "zh_hans": "Chinees (vereenvoudigd)"
+  },
+  "transcription_settings": {
+    "model": "Model",
+    "no_models": "Geen modellen gedownload",
+    "language": "Taal",
+    "translate": "Vertalen",
+    "translate_to_english": "Naar het Engels vertalen",
+    "advanced": "Geavanceerd",
+    "beam_size": "Beamgrootte",
+    "temperature": "Temperatuur",
+    "timestamps": "Tijdstempels",
+    "word_timestamps_unavailable": "Tijdstempels per woord zijn nog niet beschikbaar",
+    "word_timestamps": "Tijdstempels per woord (binnenkort)",
+    "prompt": "Prompt",
+    "prompt_placeholder": "Optionele beginprompt…"
+  },
+  "drop_zone": {
+    "title": "Transcriberen",
+    "subtitle": "Sleep een audiobestand hierheen of klik om te kiezen",
+    "change_file": "Klik om een ander bestand te kiezen",
+    "drop_here": "Zet een audiobestand hier neer of <browse>blader</browse>",
+    "no_models": "Geen modellen gedownload. <models>Download een model</models> om te beginnen.",
+    "wma": "WMA-bestanden worden niet ondersteund. Converteer naar MP3, WAV, M4A, FLAC, OGG of OGA.",
+    "unsupported": "Niet-ondersteund formaat \".{{extension}}\". Toegestaan: {{accepted}}.",
+    "audio_files": "Audiobestanden"
+  },
+  "translation_settings": {
+    "title": "Vertaling",
+    "description": "Vertaal een opname automatisch naar een vaste taal zodra de transcriptie klaar is, met het offline NLLB-model.",
+    "auto": "Na transcriptie automatisch vertalen",
+    "target": "Doeltaal",
+    "model": "Vertaalmodel",
+    "no_models": "Er zijn geen vertaalmodellen geregistreerd."
+  },
+  "default_model": {
+    "title": "Standaardmodel voor transcriptie",
+    "description": "Wordt automatisch gebruikt wanneer u opneemt en in het systeemvak ‘Stop and Transcribe’ kiest, en voor gecontroleerde mappen.",
+    "none": "Nog geen modellen gedownload.",
+    "hint": "<models>Open Modellen →</models> om er een te downloaden. Voor audio die alleen Engels is, raden we <mono>base.en</mono> of <mono>small.en</mono> aan."
+  },
+  "api_keys": {
+    "title": "API-sleutels",
+    "description": "Sleutels worden bewaard in de sleutelhanger van uw systeem en alleen naar de gekozen aanbieder gestuurd wanneer u diens online functies gebruikt.",
+    "configured": "Ingesteld",
+    "replace": "Sleutel ingesteld (voer een nieuwe in om te vervangen)",
+    "delete_named": "{{provider}}-sleutel verwijderen",
+    "saved": "{{service}}-API-sleutel opgeslagen",
+    "removed": "{{service}}-API-sleutel verwijderd",
+    "save_failed": "Opslaan van de sleutel mislukt: {{error}}",
+    "delete_failed": "Verwijderen van de sleutel mislukt: {{error}}",
+    "ollama_title": "Ollama (lokaal)",
+    "ollama_hint": "Geen API-sleutel nodig. Draait lokaal op poort 11434.",
+    "detect": "Zoeken",
+    "available_models": "Beschikbare modellen:",
+    "ollama_found_one": "{{count}} Ollama-model gevonden",
+    "ollama_found_other": "{{count}} Ollama-modellen gevonden",
+    "ollama_none": "Geen Ollama-modellen gevonden. Draait Ollama?",
+    "ollama_unreachable": "Kan geen verbinding maken met Ollama. Controleer of het op poort 11434 draait."
+  },
+  "acceleration": {
+    "title": "Versnellingsbackend",
+    "description": "Bepaalt hoe de transcriptie wordt berekend. Automatisch wordt aanbevolen.",
+    "auto": "Automatisch",
+    "auto_hint": "De snelste beschikbare backend gebruiken (aanbevolen)",
+    "cpu": "Alleen CPU",
+    "cpu_hint": "Berekening in software — geen GPU nodig",
+    "metal": "Metal (GPU)",
+    "metal_hint": "Apple GPU-versnelling via Metal",
+    "core_ml": "CoreML + ANE",
+    "core_ml_hint": "Apple Neural Engine — het snelst op Apple Silicon",
+    "coming_soon": "Binnenkort — vereist modelpakketten die nog niet beschikbaar zijn",
+    "checking": "Hardwareondersteuning controleren...",
+    "metal_unavailable": "Niet beschikbaar — Metal vereist een Mac met Apple Silicon",
+    "metal_fallback": "Metal is niet beschikbaar op dit apparaat. Transcriptie gebruikt de CPU totdat u Automatisch of Alleen CPU kiest."
   }
 }

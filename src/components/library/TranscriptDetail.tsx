@@ -7,6 +7,7 @@ import { useTranscriptStore } from "@/stores/transcriptStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
 import { useTranscriptionJobStore, type TranscriptJob } from "@/stores/transcriptionJobStore";
 import { useTranslation } from "react-i18next";
+import i18n from "@/i18n";
 import { Clock, FileAudio, FileText, Loader2 } from "lucide-react";
 import type { Segment } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
@@ -175,9 +176,7 @@ export function TranscriptDetail() {
         setIsTranscribing(false);
         setStreamingSegments([]);
         useTranscribingStore.getState().finish(id);
-        toast.warning("Transcription may have stalled — check transcript for partial results", {
-          duration: 8000,
-        });
+        toast.warning(i18n.t("transcription.may_have_stalled"), { duration: 8000 });
         void refreshTranscript(id);
       }, 60_000);
     });
@@ -200,7 +199,7 @@ export function TranscriptDetail() {
         if (event.payload.transcriptId !== id) return;
         endWithoutResult();
         const { jobId, error } = event.payload;
-        toast.error(`Transcription failed: ${error}`, {
+        toast.error(i18n.t("transcription.failed", { error }), {
           duration: 10000,
           id: jobId ? transcriptionErrorToastId(jobId) : undefined,
         });
@@ -290,12 +289,12 @@ export function TranscriptDetail() {
   ) => {
     if (!oldText) return;
     if (isTranscribing) {
-      throw new Error("Wait for transcription to finish before editing segments.");
+      throw new Error(t("transcript.wait_to_edit"));
     }
 
     const segment = displaySegments.find((candidate) => candidate.id === match.segmentId);
     if (!segment) {
-      throw new Error("The selected match is no longer available. Search again and retry.");
+      throw new Error(t("transcript.match_gone"));
     }
 
     // Replace the exact match selected by FindReplace. This avoids replacing an
@@ -306,7 +305,7 @@ export function TranscriptDetail() {
       caseSensitive ? "" : "i"
     ).test(matchedText);
     if (!stillMatches) {
-      throw new Error("The selected match changed. Search again and retry.");
+      throw new Error(t("transcript.match_changed"));
     }
 
     const updated =
@@ -318,7 +317,7 @@ export function TranscriptDetail() {
   const handleReplaceAll = async (oldText: string, newText: string, caseSensitive: boolean) => {
     if (!oldText) return;
     if (isTranscribing) {
-      throw new Error("Wait for transcription to finish before editing segments.");
+      throw new Error(t("transcript.wait_to_edit"));
     }
 
     if (!id || isReplacingAllRef.current) return;
@@ -360,7 +359,7 @@ export function TranscriptDetail() {
 
   const handleSaveSegment = async (segmentId: string, text: string) => {
     if (isTranscribing || segmentId.startsWith("stream-")) {
-      throw new Error("Wait for transcription to finish before editing segments.");
+      throw new Error(t("transcript.wait_to_edit"));
     }
     await invoke("update_segment", { segmentId, text });
     patchSegment(segmentId, text);
@@ -422,7 +421,9 @@ export function TranscriptDetail() {
           {displaySegments.length} {t("transcription.segments", "segments")}
           {current?.transcript.durationMs != null &&
             ` · ${formatDuration(current.transcript.durationMs, t)}`}
-          {current?.transcript.wordCount ? ` · ${current.transcript.wordCount} words` : null}
+          {current?.transcript.wordCount
+            ? ` · ${t("transcript.words", { count: current.transcript.wordCount })}`
+            : null}
         </p>
         <div className="mt-2 flex items-center gap-1">
           <button
@@ -664,6 +665,7 @@ function TranscriptionStatus({
 }
 
 function SegmentRow({ segment }: { segment: Segment }) {
+  const { t } = useTranslation();
   return (
     <div className="group flex gap-3 py-1">
       <span className="flex-none text-xs text-muted-foreground font-mono pt-0.5 w-16 text-right">
@@ -673,7 +675,7 @@ function SegmentRow({ segment }: { segment: Segment }) {
       {segment.confidence != null && segment.confidence < 0.6 && (
         <span
           className="flex-none text-xs text-yellow-500 self-start pt-0.5"
-          title={`Confidence: ${Math.round(segment.confidence * 100)}%`}
+          title={t("transcript.confidence", { percent: Math.round(segment.confidence * 100) })}
         >
           ⚠
         </span>

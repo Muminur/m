@@ -16,6 +16,7 @@ import { initWatchFolderBridge } from "./lib/watchFolderBridge";
 import { initRecordingBridge } from "./lib/recordingBridge";
 import { initLibraryBridge } from "./lib/libraryBridge";
 import { initTranscriptionJobBridge } from "./lib/transcriptionJobBridge";
+import { useTranslation } from "react-i18next";
 import i18n from "./i18n";
 
 const SettingsPage = lazy(() =>
@@ -32,9 +33,10 @@ const CaptionsPage = lazy(() => import("./pages/CaptionsPage"));
 const IntegrationsPage = lazy(() => import("./pages/IntegrationsPage"));
 
 function LazyFallback() {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-      Loading…
+      {t("app.loading")}
     </div>
   );
 }
@@ -50,15 +52,16 @@ function RouteErrorBoundary({ children }: { children: ReactNode }) {
 }
 
 function NotFound() {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center justify-center h-full gap-4 p-6">
       <p className="text-4xl font-bold text-muted-foreground">404</p>
-      <p className="text-base text-muted-foreground">Page not found</p>
+      <p className="text-base text-muted-foreground">{t("app.page_not_found")}</p>
       <Link
         to="/library"
         className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm"
       >
-        Back to Library
+        {t("app.back_to_library")}
       </Link>
     </div>
   );

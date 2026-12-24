@@ -22,7 +22,22 @@
     "load_more_failed": "Could not load more transcripts: {{error}}",
     "delete_confirm_title": "Delete permanently",
     "delete_confirm_message": "Permanently delete this transcript? This cannot be undone.",
-    "empty_hint_record": "Start a recording"
+    "empty_hint_record": "Start a recording",
+    "sort_date": "Date",
+    "sort_title": "Title",
+    "sort_duration": "Duration",
+    "sort_language": "Language",
+    "restore": "Restore transcript",
+    "restore_named": "Restore {{title}}",
+    "delete_permanently": "Delete permanently",
+    "delete_permanently_named": "Permanently delete {{title}}",
+    "star": "Star transcript",
+    "unstar": "Remove star",
+    "star_named": "Star {{title}}",
+    "unstar_named": "Unstar {{title}}",
+    "trash": "Move to Trash",
+    "trash_named": "Move {{title}} to Trash",
+    "select_prompt": "Select a transcript to view"
   },
   "recording": {
     "start": "Start Recording",
@@ -34,22 +49,49 @@
     "both": "Mic + System",
     "error_saved": "Recording problem. The recorded audio was saved.",
     "error_not_saved": "The recording could not be saved.",
-    "device_not_connected": "{{device}} (not connected)"
+    "device_not_connected": "{{device}} (not connected)",
+    "title": "Recording",
+    "subtitle": "Capture audio from microphone or system audio",
+    "audio_source": "Audio Source",
+    "source_system": "System",
+    "source_both": "Both",
+    "system_unsupported": "System audio capture is not supported on this platform",
+    "system_unavailable": "System and combined audio capture are unavailable on this platform. Use Microphone.",
+    "level": "Level",
+    "stop_short": "Stop",
+    "in_progress": "Recording...",
+    "paused": "Paused",
+    "input_device": "Input Device",
+    "no_input_devices": "No input devices found",
+    "default_device": "Default device",
+    "device_default": "{{device}} (Default)",
+    "stop_failed": "Failed to stop recording: {{error}}",
+    "start_failed": "Failed to start recording: {{error}}"
   },
   "floating": {
     "start_failed": "Start failed",
     "stop_failed": "Stop failed",
     "start": "Start recording",
     "stop": "Stop recording",
-    "stop_and_transcribe": "Stop recording and transcribe"
+    "stop_and_transcribe": "Stop recording and transcribe",
+    "level": "Audio input level",
+    "idle": "Idle",
+    "ready": "Ready"
   },
   "models": {
     "download": "Download",
     "delete": "Delete",
-    "set_default": "Set as Default",
-    "downloading": "Downloading...",
+    "set_default": "Set as default",
+    "downloading": "Downloading…",
     "downloaded": "Downloaded",
-    "default": "Default"
+    "default": "Default",
+    "title": "Models",
+    "subtitle": "Download and manage Whisper models for transcription",
+    "loading": "Loading models…",
+    "english_only": "English only",
+    "speaker_diarization": "Speaker diarization",
+    "default_model": "Default model",
+    "not_downloaded": "Not downloaded"
   },
   "settings": {
     "title": "Settings",
@@ -195,7 +237,8 @@
     "save_secret": "Save Secret",
     "fire_webhook": "Fire Webhook",
     "test_webhook_hint": "Test Webhook (not available in this version)",
-    "sending_unavailable": "Sending a transcript to Notion, Obsidian or a webhook is not available in this version."
+    "sending_unavailable": "Sending a transcript to Notion, Obsidian or a webhook is not available in this version.",
+    "database_id_example": "e.g. 8a2b3c4d5e6f..."
   },
   "watch_folders": {
     "title": "Watch Folders",
@@ -262,11 +305,21 @@
     "job_progress": "Transcription progress",
     "cancel_failed": "Could not cancel the transcription: {{error}}",
     "go_to": "Go to {{time}}",
-    "edit_segment": "Edit segment at {{time}}"
+    "edit_segment": "Edit segment at {{time}}",
+    "words_one": "{{count}} word",
+    "words_other": "{{count}} words",
+    "confidence": "Confidence: {{percent}}%",
+    "wait_to_edit": "Wait for transcription to finish before editing segments.",
+    "match_gone": "The selected match is no longer available. Search again and retry.",
+    "match_changed": "The selected match changed. Search again and retry.",
+    "show_timestamps": "Show timestamps",
+    "hide_timestamps": "Hide timestamps"
   },
   "auto_translate": {
     "unsupported": "Auto-translate is on, but offline translation is only available on macOS. You can turn it off in Settings.",
-    "failed": "Auto-translate failed: {{error}}"
+    "failed": "Auto-translate failed: {{error}}",
+    "model_missing": "The translation model isn't downloaded. Open Settings → Translation to download it.",
+    "model_missing_enabled": "Auto-translate is on, but the translation model isn't downloaded. Open Settings → Translation to download it."
   },
   "translation_model": {
     "downloading": "Translation model isn't downloaded. Downloading it now; translate again when it has finished. Settings → Translation shows progress.",
@@ -291,7 +344,9 @@
   "about": {
     "title": "About WhisperDesk",
     "license": "Released under the MIT License",
-    "github": "View on GitHub"
+    "github": "View on GitHub",
+    "tagline": "Local-first transcription — all on device",
+    "acknowledgments": "Acknowledgments"
   },
   "common": {
     "cancel": "Cancel",
@@ -301,13 +356,18 @@
     "loading": "Loading...",
     "error": "Error",
     "success": "Success",
-    "duration_seconds": "{{seconds}} s"
+    "duration_seconds": "{{seconds}} s",
+    "close": "Close",
+    "saving": "Saving…",
+    "unknown_error": "Unknown error"
   },
   "player": {
     "play": "Play",
     "pause": "Pause",
     "audio_unavailable": "The audio file could not be loaded. It may have been moved or deleted, or it cannot be read.",
-    "waveform_unavailable": "The waveform cannot be drawn for this file. Playback still works."
+    "waveform_unavailable": "The waveform cannot be drawn for this file. Playback still works.",
+    "back_5s": "Back 5s",
+    "forward_5s": "Forward 5s"
   },
   "platform": {
     "no_transcription": "Transcription is not available on {{os}} in this version.",
@@ -327,6 +387,153 @@
     "update_and_ffmpeg": "Update yt-dlp to {{version}} or newer and install ffmpeg.",
     "current_version": "a current version",
     "brew_hint": "On macOS: brew install yt-dlp ffmpeg",
-    "path_hint": "yt-dlp and ffmpeg must be installed and on the PATH."
+    "path_hint": "yt-dlp and ffmpeg must be installed and on the PATH.",
+    "title": "Import from YouTube",
+    "import": "Import",
+    "importing": "Importing…"
+  },
+  "app": {
+    "loading": "Loading…",
+    "page_not_found": "Page not found",
+    "back_to_library": "Back to Library"
+  },
+  "errors": {
+    "boundary_title": "Something went wrong",
+    "dismiss": "Dismiss"
+  },
+  "transcription": {
+    "segments": "segments",
+    "in_progress": "Transcribing…",
+    "view_original": "Original",
+    "view_translated": "Translated",
+    "starting_with_model": "Transcribing with {{model}}…",
+    "waiting_for_segments": "Waiting for segments…",
+    "failed": "Transcription failed: {{error}}",
+    "cancelled": "Transcription was cancelled.",
+    "may_have_stalled": "Transcription may have stalled — check transcript for partial results",
+    "no_model": "No transcription model downloaded. Open Models to download one."
+  },
+  "performance": {
+    "fallback": "{{requested}} unavailable — using {{actual}}",
+    "realtime": "{{factor}}x realtime"
+  },
+  "editor": {
+    "find_placeholder": "Find...",
+    "replace_placeholder": "Replace with...",
+    "replace_next": "Replace",
+    "replace_all": "Replace All",
+    "case_sensitive": "Case sensitive",
+    "no_results": "No results",
+    "previous_match": "Previous match",
+    "next_match": "Next match",
+    "close_find": "Close find and replace",
+    "segment_empty": "Segment text cannot be empty",
+    "segment_text": "Edit segment text"
+  },
+  "translated_view": {
+    "translate": "Translate",
+    "translating": "Translating...",
+    "translating_segments_one": "Translating {{count}} segment...",
+    "translating_segments_other": "Translating {{count}} segments...",
+    "copy": "Copy translated",
+    "copied": "Translated text copied to clipboard",
+    "copy_failed": "Failed to copy to clipboard",
+    "time": "Time",
+    "translation_column": "Translation ({{language}})",
+    "empty": "No segments available."
+  },
+  "languages": {
+    "auto": "Auto-detect",
+    "ar": "Arabic",
+    "bn": "Bengali (Bangla)",
+    "de": "German",
+    "en": "English",
+    "es": "Spanish",
+    "fr": "French",
+    "hi": "Hindi",
+    "it": "Italian",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "ur": "Urdu",
+    "zh": "Chinese",
+    "zh_hans": "Chinese (Simplified)"
+  },
+  "transcription_settings": {
+    "model": "Model",
+    "no_models": "No models downloaded",
+    "language": "Language",
+    "translate": "Translate",
+    "translate_to_english": "Translate to English",
+    "advanced": "Advanced",
+    "beam_size": "Beam size",
+    "temperature": "Temperature",
+    "timestamps": "Timestamps",
+    "word_timestamps_unavailable": "Word-level timestamp extraction is not available yet",
+    "word_timestamps": "Word-level timestamps (coming soon)",
+    "prompt": "Prompt",
+    "prompt_placeholder": "Optional initial prompt…"
+  },
+  "drop_zone": {
+    "title": "Transcribe",
+    "subtitle": "Drop an audio file or click to select",
+    "change_file": "Click to change file",
+    "drop_here": "Drop audio file here or <browse>browse</browse>",
+    "no_models": "No models downloaded. <models>Download a model</models> to get started.",
+    "wma": "WMA files are not supported. Please convert to MP3, WAV, M4A, FLAC, OGG, or OGA.",
+    "unsupported": "Unsupported format \".{{extension}}\". Accepted: {{accepted}}.",
+    "audio_files": "Audio files"
+  },
+  "translation_settings": {
+    "title": "Translation",
+    "description": "Automatically translate a recording into a fixed language once it finishes transcribing, using the offline NLLB model.",
+    "auto": "Auto-translate after transcription",
+    "target": "Target language",
+    "model": "Translation model",
+    "no_models": "No translation models registered."
+  },
+  "default_model": {
+    "title": "Default Transcription Model",
+    "description": "Used automatically when you record + Stop and Transcribe from the tray, and for watch-folder jobs.",
+    "none": "No models downloaded yet.",
+    "hint": "<models>Open Models →</models> to download one. We recommend <mono>base.en</mono> or <mono>small.en</mono> for English-only audio."
+  },
+  "api_keys": {
+    "title": "API Keys",
+    "description": "Keys are stored in your system keychain and sent only to the provider you choose when you use its online features.",
+    "configured": "Configured",
+    "replace": "Key configured (enter new to replace)",
+    "delete_named": "Delete {{provider}} key",
+    "saved": "{{service}} API key saved",
+    "removed": "{{service}} API key removed",
+    "save_failed": "Failed to save key: {{error}}",
+    "delete_failed": "Failed to delete key: {{error}}",
+    "ollama_title": "Ollama (Local)",
+    "ollama_hint": "No API key needed. Runs locally on port 11434.",
+    "detect": "Detect",
+    "available_models": "Available models:",
+    "ollama_found_one": "Found {{count}} Ollama model",
+    "ollama_found_other": "Found {{count}} Ollama models",
+    "ollama_none": "No Ollama models found. Is Ollama running?",
+    "ollama_unreachable": "Could not connect to Ollama. Make sure it is running on port 11434."
+  },
+  "acceleration": {
+    "title": "Acceleration Backend",
+    "description": "Controls how transcription inference is executed. Auto is recommended.",
+    "auto": "Auto",
+    "auto_hint": "Use the fastest available backend (recommended)",
+    "cpu": "CPU Only",
+    "cpu_hint": "Software inference — no GPU required",
+    "metal": "Metal (GPU)",
+    "metal_hint": "Apple GPU acceleration via Metal",
+    "core_ml": "CoreML + ANE",
+    "core_ml_hint": "Apple Neural Engine — fastest on Apple Silicon",
+    "coming_soon": "Coming soon — requires model packages not yet available",
+    "checking": "Checking hardware support...",
+    "metal_unavailable": "Unavailable — Metal requires an Apple Silicon Mac",
+    "metal_fallback": "Metal is unavailable on this device. Transcription will use the CPU until you select Auto or CPU Only."
   }
 }

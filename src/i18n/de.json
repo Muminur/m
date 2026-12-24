@@ -22,7 +22,22 @@
     "load_more_failed": "Weitere Transkriptionen konnten nicht geladen werden: {{error}}",
     "delete_confirm_title": "Endgültig löschen",
     "delete_confirm_message": "Dieses Transkript endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
-    "empty_hint_record": "Aufnahme starten"
+    "empty_hint_record": "Aufnahme starten",
+    "sort_date": "Datum",
+    "sort_title": "Titel",
+    "sort_duration": "Dauer",
+    "sort_language": "Sprache",
+    "restore": "Transkript wiederherstellen",
+    "restore_named": "{{title}} wiederherstellen",
+    "delete_permanently": "Endgültig löschen",
+    "delete_permanently_named": "{{title}} endgültig löschen",
+    "star": "Transkript als Favorit markieren",
+    "unstar": "Aus den Favoriten entfernen",
+    "star_named": "{{title}} als Favorit markieren",
+    "unstar_named": "{{title}} aus den Favoriten entfernen",
+    "trash": "In den Papierkorb verschieben",
+    "trash_named": "{{title}} in den Papierkorb verschieben",
+    "select_prompt": "Wählen Sie ein Transkript zum Anzeigen aus"
   },
   "recording": {
     "start": "Aufnahme starten",
@@ -34,22 +49,49 @@
     "both": "Mikrofon + System",
     "error_saved": "Problem bei der Aufnahme. Der aufgenommene Ton wurde gespeichert.",
     "error_not_saved": "Die Aufnahme konnte nicht gespeichert werden.",
-    "device_not_connected": "{{device}} (nicht angeschlossen)"
+    "device_not_connected": "{{device}} (nicht angeschlossen)",
+    "title": "Aufnahme",
+    "subtitle": "Ton vom Mikrofon oder vom System aufnehmen",
+    "audio_source": "Audioquelle",
+    "source_system": "System",
+    "source_both": "Beide",
+    "system_unsupported": "Die Aufnahme des Systemtons wird auf dieser Plattform nicht unterstützt",
+    "system_unavailable": "Systemton und kombinierte Aufnahme sind auf dieser Plattform nicht verfügbar. Verwenden Sie das Mikrofon.",
+    "level": "Pegel",
+    "stop_short": "Stoppen",
+    "in_progress": "Aufnahme läuft...",
+    "paused": "Pausiert",
+    "input_device": "Eingabegerät",
+    "no_input_devices": "Keine Eingabegeräte gefunden",
+    "default_device": "Standardgerät",
+    "device_default": "{{device}} (Standard)",
+    "stop_failed": "Aufnahme konnte nicht gestoppt werden: {{error}}",
+    "start_failed": "Aufnahme konnte nicht gestartet werden: {{error}}"
   },
   "floating": {
     "start_failed": "Start fehlgeschlagen",
     "stop_failed": "Stopp fehlgeschlagen",
     "start": "Aufnahme starten",
     "stop": "Aufnahme stoppen",
-    "stop_and_transcribe": "Aufnahme stoppen und transkribieren"
+    "stop_and_transcribe": "Aufnahme stoppen und transkribieren",
+    "level": "Eingangspegel",
+    "idle": "Inaktiv",
+    "ready": "Bereit"
   },
   "models": {
     "download": "Herunterladen",
     "delete": "Löschen",
     "set_default": "Als Standard festlegen",
-    "downloading": "Wird heruntergeladen...",
+    "downloading": "Wird heruntergeladen…",
     "downloaded": "Heruntergeladen",
-    "default": "Standard"
+    "default": "Standard",
+    "title": "Modelle",
+    "subtitle": "Whisper-Modelle für die Transkription herunterladen und verwalten",
+    "loading": "Modelle werden geladen…",
+    "english_only": "Nur Englisch",
+    "speaker_diarization": "Sprechererkennung",
+    "default_model": "Standardmodell",
+    "not_downloaded": "Nicht heruntergeladen"
   },
   "settings": {
     "title": "Einstellungen",
@@ -78,7 +120,7 @@
   "ai": {
     "title": "KI-Assistent",
     "subtitle": "Zusammenfassungen und Prompts sind in dieser Version nicht verfügbar.",
-    "description": "Für Transkripte gibt es noch keine KI-Aktionen. Öffnen Sie eines aus der Bibliothek, um es zu lesen oder Suchen und Ersetzen zu verwenden. Unter macOS übersetzt die Schaltfläche Translated es offline.",
+    "description": "Für Transkripte gibt es noch keine KI-Aktionen. Öffnen Sie eines aus der Bibliothek, um es zu lesen oder Suchen und Ersetzen zu verwenden. Unter macOS übersetzt die Schaltfläche „Übersetzt“ es offline.",
     "open_library": "Bibliothek öffnen"
   },
   "batch": {
@@ -195,7 +237,8 @@
     "save_secret": "Geheimnis speichern",
     "fire_webhook": "Webhook auslösen",
     "test_webhook_hint": "Webhook testen (in dieser Version nicht verfügbar)",
-    "sending_unavailable": "Das Senden eines Transkripts an Notion, Obsidian oder einen Webhook ist in dieser Version nicht verfügbar."
+    "sending_unavailable": "Das Senden eines Transkripts an Notion, Obsidian oder einen Webhook ist in dieser Version nicht verfügbar.",
+    "database_id_example": "z. B. 8a2b3c4d5e6f..."
   },
   "watch_folders": {
     "title": "Überwachte Ordner",
@@ -262,15 +305,25 @@
     "job_progress": "Fortschritt der Transkription",
     "cancel_failed": "Die Transkription konnte nicht abgebrochen werden: {{error}}",
     "go_to": "Zu {{time}} springen",
-    "edit_segment": "Segment bei {{time}} bearbeiten"
+    "edit_segment": "Segment bei {{time}} bearbeiten",
+    "words_one": "{{count}} Wort",
+    "words_other": "{{count}} Wörter",
+    "confidence": "Konfidenz: {{percent}} %",
+    "wait_to_edit": "Warten Sie, bis die Transkription abgeschlossen ist, bevor Sie Segmente bearbeiten.",
+    "match_gone": "Der ausgewählte Treffer ist nicht mehr verfügbar. Suchen Sie erneut und versuchen Sie es noch einmal.",
+    "match_changed": "Der ausgewählte Treffer hat sich geändert. Suchen Sie erneut und versuchen Sie es noch einmal.",
+    "show_timestamps": "Zeitstempel anzeigen",
+    "hide_timestamps": "Zeitstempel ausblenden"
   },
   "auto_translate": {
     "unsupported": "Die automatische Übersetzung ist aktiviert, aber die Offline-Übersetzung ist nur unter macOS verfügbar. Sie kann in den Einstellungen ausgeschaltet werden.",
-    "failed": "Automatische Übersetzung fehlgeschlagen: {{error}}"
+    "failed": "Automatische Übersetzung fehlgeschlagen: {{error}}",
+    "model_missing": "Das Übersetzungsmodell ist nicht heruntergeladen. Öffnen Sie Einstellungen → Übersetzung, um es herunterzuladen.",
+    "model_missing_enabled": "Die automatische Übersetzung ist aktiviert, aber das Übersetzungsmodell ist nicht heruntergeladen. Öffnen Sie Einstellungen → Übersetzung, um es herunterzuladen."
   },
   "translation_model": {
-    "downloading": "Das Übersetzungsmodell ist nicht heruntergeladen. Es wird jetzt heruntergeladen; übersetzen Sie erneut, sobald es fertig ist. Einstellungen → Translation zeigt den Fortschritt.",
-    "in_progress": "Das Übersetzungsmodell wird bereits heruntergeladen. Den Fortschritt sehen Sie unter Einstellungen → Translation.",
+    "downloading": "Das Übersetzungsmodell ist nicht heruntergeladen. Es wird jetzt heruntergeladen; übersetzen Sie erneut, sobald es fertig ist. Einstellungen → Übersetzung zeigt den Fortschritt.",
+    "in_progress": "Das Übersetzungsmodell wird bereits heruntergeladen. Den Fortschritt sehen Sie unter Einstellungen → Übersetzung.",
     "unavailable": "Das Übersetzungsmodell ist nicht verfügbar."
   },
   "export": {
@@ -291,7 +344,9 @@
   "about": {
     "title": "Über WhisperDesk",
     "license": "Veröffentlicht unter der MIT-Lizenz",
-    "github": "Auf GitHub ansehen"
+    "github": "Auf GitHub ansehen",
+    "tagline": "Transkription direkt auf dem Gerät — alles bleibt lokal",
+    "acknowledgments": "Danksagungen"
   },
   "common": {
     "cancel": "Abbrechen",
@@ -301,13 +356,18 @@
     "loading": "Laden...",
     "error": "Fehler",
     "success": "Erfolg",
-    "duration_seconds": "{{seconds}} s"
+    "duration_seconds": "{{seconds}} s",
+    "close": "Schließen",
+    "saving": "Wird gespeichert…",
+    "unknown_error": "Unbekannter Fehler"
   },
   "player": {
     "play": "Abspielen",
     "pause": "Pausieren",
     "audio_unavailable": "Die Audiodatei konnte nicht geladen werden. Möglicherweise wurde sie verschoben oder gelöscht, oder sie ist nicht lesbar.",
-    "waveform_unavailable": "Für diese Datei kann keine Wellenform gezeichnet werden. Die Wiedergabe funktioniert weiterhin."
+    "waveform_unavailable": "Für diese Datei kann keine Wellenform gezeichnet werden. Die Wiedergabe funktioniert weiterhin.",
+    "back_5s": "5 s zurück",
+    "forward_5s": "5 s vor"
   },
   "platform": {
     "no_transcription": "Die Transkription ist in dieser Version unter {{os}} nicht verfügbar.",
@@ -327,6 +387,153 @@
     "update_and_ffmpeg": "Aktualisieren Sie yt-dlp auf {{version}} oder neuer und installieren Sie ffmpeg.",
     "current_version": "eine aktuelle Version",
     "brew_hint": "Unter macOS: brew install yt-dlp ffmpeg",
-    "path_hint": "yt-dlp und ffmpeg müssen installiert sein und im PATH liegen."
+    "path_hint": "yt-dlp und ffmpeg müssen installiert sein und im PATH liegen.",
+    "title": "Von YouTube importieren",
+    "import": "Importieren",
+    "importing": "Wird importiert…"
+  },
+  "app": {
+    "loading": "Wird geladen…",
+    "page_not_found": "Seite nicht gefunden",
+    "back_to_library": "Zurück zur Bibliothek"
+  },
+  "errors": {
+    "boundary_title": "Etwas ist schiefgelaufen",
+    "dismiss": "Ausblenden"
+  },
+  "transcription": {
+    "segments": "Segmente",
+    "in_progress": "Wird transkribiert…",
+    "view_original": "Original",
+    "view_translated": "Übersetzt",
+    "starting_with_model": "Transkription mit {{model}} läuft…",
+    "waiting_for_segments": "Warten auf Segmente…",
+    "failed": "Transkription fehlgeschlagen: {{error}}",
+    "cancelled": "Die Transkription wurde abgebrochen.",
+    "may_have_stalled": "Die Transkription hängt möglicherweise — prüfen Sie das Transkript auf Teilergebnisse",
+    "no_model": "Kein Transkriptionsmodell heruntergeladen. Öffnen Sie „Modelle“, um eines herunterzuladen."
+  },
+  "performance": {
+    "fallback": "{{requested}} nicht verfügbar — {{actual}} wird verwendet",
+    "realtime": "{{factor}}-fache Echtzeit"
+  },
+  "editor": {
+    "find_placeholder": "Suchen...",
+    "replace_placeholder": "Ersetzen durch...",
+    "replace_next": "Ersetzen",
+    "replace_all": "Alle ersetzen",
+    "case_sensitive": "Groß-/Kleinschreibung beachten",
+    "no_results": "Keine Ergebnisse",
+    "previous_match": "Vorheriger Treffer",
+    "next_match": "Nächster Treffer",
+    "close_find": "Suchen und Ersetzen schließen",
+    "segment_empty": "Der Segmenttext darf nicht leer sein",
+    "segment_text": "Segmenttext bearbeiten"
+  },
+  "translated_view": {
+    "translate": "Übersetzen",
+    "translating": "Wird übersetzt...",
+    "translating_segments_one": "{{count}} Segment wird übersetzt...",
+    "translating_segments_other": "{{count}} Segmente werden übersetzt...",
+    "copy": "Übersetzung kopieren",
+    "copied": "Übersetzter Text in die Zwischenablage kopiert",
+    "copy_failed": "Kopieren in die Zwischenablage fehlgeschlagen",
+    "time": "Zeit",
+    "translation_column": "Übersetzung ({{language}})",
+    "empty": "Keine Segmente vorhanden."
+  },
+  "languages": {
+    "auto": "Automatisch erkennen",
+    "ar": "Arabisch",
+    "bn": "Bengalisch (Bangla)",
+    "de": "Deutsch",
+    "en": "Englisch",
+    "es": "Spanisch",
+    "fr": "Französisch",
+    "hi": "Hindi",
+    "it": "Italienisch",
+    "ja": "Japanisch",
+    "ko": "Koreanisch",
+    "nl": "Niederländisch",
+    "pl": "Polnisch",
+    "pt": "Portugiesisch",
+    "ru": "Russisch",
+    "ur": "Urdu",
+    "zh": "Chinesisch",
+    "zh_hans": "Chinesisch (vereinfacht)"
+  },
+  "transcription_settings": {
+    "model": "Modell",
+    "no_models": "Keine Modelle heruntergeladen",
+    "language": "Sprache",
+    "translate": "Übersetzen",
+    "translate_to_english": "Ins Englische übersetzen",
+    "advanced": "Erweitert",
+    "beam_size": "Beam-Größe",
+    "temperature": "Temperatur",
+    "timestamps": "Zeitstempel",
+    "word_timestamps_unavailable": "Zeitstempel auf Wortebene sind noch nicht verfügbar",
+    "word_timestamps": "Zeitstempel auf Wortebene (demnächst)",
+    "prompt": "Prompt",
+    "prompt_placeholder": "Optionaler Start-Prompt…"
+  },
+  "drop_zone": {
+    "title": "Transkribieren",
+    "subtitle": "Audiodatei hierher ziehen oder zum Auswählen klicken",
+    "change_file": "Klicken, um die Datei zu wechseln",
+    "drop_here": "Audiodatei hier ablegen oder <browse>durchsuchen</browse>",
+    "no_models": "Keine Modelle heruntergeladen. <models>Laden Sie ein Modell herunter</models>, um zu beginnen.",
+    "wma": "WMA-Dateien werden nicht unterstützt. Bitte wandeln Sie sie in MP3, WAV, M4A, FLAC, OGG oder OGA um.",
+    "unsupported": "Nicht unterstütztes Format „.{{extension}}“. Erlaubt: {{accepted}}.",
+    "audio_files": "Audiodateien"
+  },
+  "translation_settings": {
+    "title": "Übersetzung",
+    "description": "Eine Aufnahme nach der Transkription automatisch in eine feste Sprache übersetzen, mit dem Offline-Modell NLLB.",
+    "auto": "Nach der Transkription automatisch übersetzen",
+    "target": "Zielsprache",
+    "model": "Übersetzungsmodell",
+    "no_models": "Keine Übersetzungsmodelle registriert."
+  },
+  "default_model": {
+    "title": "Standard-Transkriptionsmodell",
+    "description": "Wird automatisch verwendet, wenn Sie aufnehmen und im Infobereich „Stop and Transcribe“ wählen, sowie für überwachte Ordner.",
+    "none": "Noch keine Modelle heruntergeladen.",
+    "hint": "<models>Modelle öffnen →</models>, um eines herunterzuladen. Für rein englisches Audio empfehlen wir <mono>base.en</mono> oder <mono>small.en</mono>."
+  },
+  "api_keys": {
+    "title": "API-Schlüssel",
+    "description": "Schlüssel werden im Schlüsselbund Ihres Systems gespeichert und nur an den gewählten Anbieter gesendet, wenn Sie dessen Online-Funktionen nutzen.",
+    "configured": "Eingerichtet",
+    "replace": "Schlüssel eingerichtet (zum Ersetzen neuen eingeben)",
+    "delete_named": "{{provider}}-Schlüssel löschen",
+    "saved": "{{service}}-API-Schlüssel gespeichert",
+    "removed": "{{service}}-API-Schlüssel entfernt",
+    "save_failed": "Schlüssel konnte nicht gespeichert werden: {{error}}",
+    "delete_failed": "Schlüssel konnte nicht gelöscht werden: {{error}}",
+    "ollama_title": "Ollama (lokal)",
+    "ollama_hint": "Kein API-Schlüssel nötig. Läuft lokal auf Port 11434.",
+    "detect": "Suchen",
+    "available_models": "Verfügbare Modelle:",
+    "ollama_found_one": "{{count}} Ollama-Modell gefunden",
+    "ollama_found_other": "{{count}} Ollama-Modelle gefunden",
+    "ollama_none": "Keine Ollama-Modelle gefunden. Läuft Ollama?",
+    "ollama_unreachable": "Keine Verbindung zu Ollama. Stellen Sie sicher, dass es auf Port 11434 läuft."
+  },
+  "acceleration": {
+    "title": "Beschleunigungs-Backend",
+    "description": "Legt fest, wie die Transkription berechnet wird. Automatisch wird empfohlen.",
+    "auto": "Automatisch",
+    "auto_hint": "Das schnellste verfügbare Backend verwenden (empfohlen)",
+    "cpu": "Nur CPU",
+    "cpu_hint": "Berechnung in Software — keine GPU nötig",
+    "metal": "Metal (GPU)",
+    "metal_hint": "GPU-Beschleunigung von Apple über Metal",
+    "core_ml": "CoreML + ANE",
+    "core_ml_hint": "Apple Neural Engine — am schnellsten auf Apple Silicon",
+    "coming_soon": "Demnächst — benötigt Modellpakete, die noch nicht verfügbar sind",
+    "checking": "Hardware-Unterstützung wird geprüft...",
+    "metal_unavailable": "Nicht verfügbar — Metal benötigt einen Mac mit Apple Silicon",
+    "metal_fallback": "Metal ist auf diesem Gerät nicht verfügbar. Die Transkription nutzt die CPU, bis Sie Automatisch oder Nur CPU wählen."
   }
 }

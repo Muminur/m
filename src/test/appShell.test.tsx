@@ -24,7 +24,7 @@ vi.mock("sonner", () => ({
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, fallback?: string) => fallback ?? key }),
 }));
 vi.mock("@/i18n", () => ({
   default: { options: { resources: { en: {} } }, changeLanguage: vi.fn(), t: (key: string) => key },

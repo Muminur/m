@@ -11,6 +11,12 @@ import { invoke } from "@tauri-apps/api/core";
 /** Pause between a level reply and the next request. */
 const LEVEL_POLL_MS = 100;
 
+const SOURCE_NAMES = {
+  Microphone: "recording.mic",
+  System: "recording.source_system",
+  Both: "recording.source_both",
+} as const;
+
 export function RecordingPanel() {
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -130,10 +136,8 @@ export function RecordingPanel() {
   return (
     <div className="flex flex-col h-full">
       <div className="flex-none bg-background border-b border-border px-6 py-4 pt-10">
-        <h1 className="text-lg font-semibold">Recording</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Capture audio from microphone or system audio
-        </p>
+        <h1 className="text-lg font-semibold">{t("recording.title")}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{t("recording.subtitle")}</p>
       </div>
 
       <div className="flex-1 px-6 py-6 space-y-6 max-w-lg">
@@ -147,7 +151,7 @@ export function RecordingPanel() {
           />
 
           <div>
-            <label className="text-sm font-medium mb-2 block">Audio Source</label>
+            <label className="text-sm font-medium mb-2 block">{t("recording.audio_source")}</label>
             <div className="flex gap-2">
               {(["Microphone", "System", "Both"] as const).map((src) => (
                 <button
@@ -156,7 +160,7 @@ export function RecordingPanel() {
                   disabled={!isIdle || (src !== "Microphone" && systemAudioAvailable !== true)}
                   title={
                     src !== "Microphone" && systemAudioAvailable === false
-                      ? "System audio capture is not supported on this platform"
+                      ? t("recording.system_unsupported")
                       : undefined
                   }
                   className={`flex-1 px-3 py-2 rounded-md text-sm border transition-colors ${
@@ -167,13 +171,13 @@ export function RecordingPanel() {
                 >
                   {src === "Microphone" && <Mic className="inline w-4 h-4 mr-1" />}
                   {src === "System" && <Radio className="inline w-4 h-4 mr-1" />}
-                  {src}
+                  {t(SOURCE_NAMES[src])}
                 </button>
               ))}
             </div>
             {systemAudioAvailable === false && (
               <p className="text-xs text-muted-foreground mt-2">
-                System and combined audio capture are unavailable on this platform. Use Microphone.
+                {t("recording.system_unavailable")}
               </p>
             )}
           </div>
@@ -182,7 +186,7 @@ export function RecordingPanel() {
         {/* VU Meter */}
         <section className="space-y-2">
           <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Level</span>
+            <span className="text-muted-foreground">{t("recording.level")}</span>
             <span className="font-mono text-xs text-muted-foreground">
               {audioLevel.toFixed(1)} dB
             </span>
@@ -217,7 +221,7 @@ export function RecordingPanel() {
               className="flex items-center gap-2 px-6 py-3 bg-red-600 text-white rounded-full hover:bg-red-700 transition-colors text-sm font-medium disabled:opacity-50"
             >
               <Mic size={18} />
-              Start Recording
+              {t("recording.start")}
             </button>
           ) : (
             <>
@@ -227,7 +231,7 @@ export function RecordingPanel() {
                   className="flex items-center gap-2 px-4 py-3 bg-primary text-primary-foreground rounded-full hover:opacity-90 transition-colors text-sm"
                 >
                   <Play size={18} />
-                  Resume
+                  {t("recording.resume")}
                 </button>
               ) : (
                 <button
@@ -235,7 +239,7 @@ export function RecordingPanel() {
                   className="flex items-center gap-2 px-4 py-3 bg-yellow-500 text-yellow-950 rounded-full hover:bg-yellow-600 transition-colors text-sm"
                 >
                   <Pause size={18} />
-                  Pause
+                  {t("recording.pause")}
                 </button>
               )}
               <button
@@ -244,7 +248,7 @@ export function RecordingPanel() {
                 className="flex items-center gap-2 px-4 py-3 bg-red-600 text-white rounded-full hover:bg-red-700 transition-colors text-sm disabled:opacity-50"
               >
                 <Square size={18} />
-                Stop
+                {t("recording.stop_short")}
               </button>
             </>
           )}
@@ -254,13 +258,13 @@ export function RecordingPanel() {
         {isRecording && (
           <div className="flex items-center justify-center gap-2 text-red-500 text-sm">
             <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-            Recording...
+            {t("recording.in_progress")}
           </div>
         )}
         {isPaused && (
           <div className="flex items-center justify-center gap-2 text-yellow-500 text-sm">
             <span className="w-2 h-2 rounded-full bg-yellow-500" />
-            Paused
+            {t("recording.paused")}
           </div>
         )}
 

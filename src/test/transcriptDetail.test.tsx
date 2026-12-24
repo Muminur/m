@@ -5,6 +5,7 @@ import { TranscriptDetail } from "@/components/library/TranscriptDetail";
 import { useTranscriptStore } from "@/stores/transcriptStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
 import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
+import "@/i18n";
 
 const mockInvoke = vi.fn();
 const { mockWaveformSeek, mockListen, mockToastError } = vi.hoisted(() => ({
@@ -21,16 +22,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("sonner", () => ({
   toast: { error: mockToastError, warning: vi.fn(), success: vi.fn() },
-}));
-
-// Mock i18n
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
-    i18n: { language: "en", changeLanguage: vi.fn() },
-  }),
-  // The app's i18n setup, which the page's background flow imports, needs it.
-  initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
 // Mock editor sub-components to simplify test
@@ -187,8 +178,7 @@ describe("TranscriptDetail", () => {
       </MemoryRouter>
     );
 
-    // i18n mock returns the key; the component shows t("common.loading") = "common.loading"
-    expect(screen.getByText("common.loading")).toBeInTheDocument();
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
   });
 
   it("shows error state when load fails", async () => {

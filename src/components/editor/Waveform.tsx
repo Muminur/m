@@ -65,7 +65,7 @@ export const Waveform = forwardRef<WaveformHandle, WaveformProps>(function Wavef
           onClick={() => seekTo(Math.max(0, (currentTime - 5) * 1000))}
           disabled={unavailable}
           className="p-1 rounded hover:bg-accent disabled:opacity-40"
-          title="Back 5s"
+          title={t("player.back_5s")}
         >
           <SkipBack size={16} />
         </button>
@@ -82,7 +82,7 @@ export const Waveform = forwardRef<WaveformHandle, WaveformProps>(function Wavef
           onClick={() => seekTo((currentTime + 5) * 1000)}
           disabled={unavailable}
           className="p-1 rounded hover:bg-accent disabled:opacity-40"
-          title="Forward 5s"
+          title={t("player.forward_5s")}
         >
           <SkipForward size={16} />
         </button>
