@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "../fixtures/tauri";
+import { appError, expect, test } from "../fixtures/tauri";
 
 const main = (page: Page) => page.getByRole("main");
 const networkPolicy = (page: Page) => main(page).getByRole("combobox", { name: "Network Policy" });
@@ -61,4 +61,23 @@ test("the sidebar theme button saves and applies the next theme", async ({ page,
     { updates: { theme: "light" } },
     { updates: { theme: "dark" } },
   ]);
+});
+
+test("says it is up to date only after an update check that worked", async ({ page, tauri }) => {
+  const offline = "Network is disabled (offline mode)";
+  tauri.on("check_for_update", () => {
+    throw appError("NetworkError", "Offline", offline);
+  });
+  await page.goto("/settings");
+  const upToDate = main(page).getByText("WhisperDesk is up to date");
+
+  // The check the app runs at start-up failed.
+  await expect(main(page).getByText(offline)).toBeVisible();
+  await expect(upToDate).toHaveCount(0);
+
+  tauri.on("check_for_update", () => null);
+  await main(page).getByRole("button", { name: "Check for Updates" }).click();
+
+  await expect(upToDate).toBeVisible();
+  await expect(main(page).getByText(offline)).toHaveCount(0);
 });

@@ -81,6 +81,7 @@ describe("SettingsPage", () => {
     useUpdateStore.setState({
       appVersion: null,
       update: null,
+      upToDate: false,
       checking: false,
       installing: false,
       error: null,
@@ -217,7 +218,8 @@ describe("SettingsPage", () => {
       renderSettings();
     });
     expect(screen.getByText("Current version: 9.8.7")).toBeInTheDocument();
-    expect(screen.getByText("WhisperDesk is up to date")).toBeInTheDocument();
+    // Nothing has been checked yet, so nothing is claimed.
+    expect(screen.queryByText("WhisperDesk is up to date")).not.toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));

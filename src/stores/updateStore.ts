@@ -11,6 +11,8 @@ export interface UpdateInfo {
 interface UpdateState {
   appVersion: string | null;
   update: UpdateInfo | null;
+  /** The last check completed without error and found nothing. */
+  upToDate: boolean;
   checking: boolean;
   installing: boolean;
   error: string | null;
@@ -23,6 +25,7 @@ interface UpdateState {
 export const useUpdateStore = create<UpdateState>((set) => ({
   appVersion: null,
   update: null,
+  upToDate: false,
   checking: false,
   installing: false,
   error: null,
@@ -37,10 +40,10 @@ export const useUpdateStore = create<UpdateState>((set) => ({
   },
 
   checkForUpdate: async () => {
-    set({ checking: true, error: null });
+    set({ checking: true, error: null, upToDate: false });
     try {
       const update = await invoke<UpdateInfo | null>("check_for_update");
-      set({ update, checking: false });
+      set({ update, upToDate: !update, checking: false });
     } catch (err) {
       set({ error: formatError(err), checking: false });
     }

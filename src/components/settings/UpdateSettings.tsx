@@ -3,8 +3,16 @@ import { useTranslation } from "react-i18next";
 
 export function UpdateSettings() {
   const { t } = useTranslation();
-  const { appVersion, update, checking, installing, error, checkForUpdate, installUpdate } =
-    useUpdateStore();
+  const {
+    appVersion,
+    update,
+    upToDate,
+    checking,
+    installing,
+    error,
+    checkForUpdate,
+    installUpdate,
+  } = useUpdateStore();
 
   return (
     <div>
@@ -38,7 +46,7 @@ export function UpdateSettings() {
           </button>
         </div>
       ) : (
-        !checking && (
+        upToDate && (
           <p className="text-sm text-muted-foreground mb-3">
             {t("update.up_to_date", "WhisperDesk is up to date")}
           </p>

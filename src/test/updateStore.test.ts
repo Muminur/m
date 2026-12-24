@@ -30,6 +30,7 @@ describe("updateStore", () => {
     useUpdateStore.setState({
       appVersion: null,
       update: null,
+      upToDate: false,
       checking: false,
       installing: false,
       error: null,
@@ -85,6 +86,38 @@ describe("updateStore", () => {
     await store().checkForUpdate();
 
     expect(store()).toMatchObject({ checking: false, error: "No network", update: null });
+  });
+
+  it("is up to date only once a check has completed and found nothing", async () => {
+    const answer = pending();
+    expect(store().upToDate).toBe(false);
+
+    const check = store().checkForUpdate();
+    expect(store().upToDate).toBe(false);
+    answer.resolve(null);
+    await check;
+
+    expect(store().upToDate).toBe(true);
+  });
+
+  it("is not up to date when a check finds an update", async () => {
+    mockInvoke.mockResolvedValueOnce(null).mockResolvedValueOnce({ version: "10.0.0" });
+    await store().checkForUpdate();
+    expect(store().upToDate).toBe(true);
+
+    await store().checkForUpdate();
+
+    expect(store().upToDate).toBe(false);
+  });
+
+  it("no longer claims to be up to date after a check that failed", async () => {
+    mockInvoke.mockResolvedValueOnce(null).mockRejectedValueOnce(failure);
+    await store().checkForUpdate();
+    expect(store().upToDate).toBe(true);
+
+    await store().checkForUpdate();
+
+    expect(store()).toMatchObject({ upToDate: false, error: "No network" });
   });
 
   it("is installing until the install command returns", async () => {
