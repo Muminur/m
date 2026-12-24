@@ -30,8 +30,6 @@ interface LevelPayload {
   duration_ms?: number;
 }
 
-const ERROR_TOAST_MS = 15_000;
-
 let subscriberCount = 0;
 let initialization: Promise<void> | null = null;
 let removeListeners: UnlistenFn | null = null;
@@ -61,7 +59,9 @@ function reportError({ recordingId, transcriptId, reason }: ErrorPayload) {
     // A repeated report of one recording replaces the toast instead of adding one.
     id: `recording-error-${recordingId}`,
     description: reason,
-    duration: ERROR_TOAST_MS,
+    // Stays until dismissed: nobody may be watching when a capture ends.
+    duration: Infinity,
+    closeButton: true,
     action:
       transcriptId && open
         ? {

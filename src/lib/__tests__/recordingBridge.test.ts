@@ -150,6 +150,9 @@ describe("recordingBridge", () => {
     expect(options).toMatchObject({
       description: "The audio device stopped working: unplugged",
       action: { label: "Open transcript" },
+      // Nobody may be watching when a capture ends by itself.
+      duration: Infinity,
+      closeButton: true,
     });
     (options?.action as unknown as { onClick: () => void }).onClick();
     expect(navigate).toHaveBeenCalledWith("/library/tx-1");
