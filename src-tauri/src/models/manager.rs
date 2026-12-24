@@ -261,15 +261,18 @@ impl ModelManager {
         Ok(())
     }
 
+    /// Make `model_id` the default. Any failure leaves the previous default in
+    /// place: the transaction rolls back when it is dropped uncommitted.
     pub fn set_default_model(model_id: &str, db: &Database) -> Result<(), AppError> {
-        let conn = db.get()?;
-        conn.execute("UPDATE whisper_models SET is_default = 0", [])
+        let mut conn = db.get()?;
+        let tx = conn.transaction()?;
+        tx.execute("UPDATE whisper_models SET is_default = 0", [])
             .map_err(|e| AppError::StorageError {
                 code: StorageErrorCode::DatabaseError,
                 message: format!("Failed to clear model defaults: {}", e),
             })?;
 
-        let updated = conn
+        let updated = tx
             .execute(
                 "UPDATE whisper_models SET is_default = 1 WHERE id = ?1 AND is_downloaded = 1",
                 rusqlite::params![model_id],
@@ -286,6 +289,7 @@ impl ModelManager {
             });
         }
 
+        tx.commit()?;
         Ok(())
     }
 }
@@ -501,6 +505,48 @@ fn available_disk_bytes(path: &std::path::Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_db() -> Database {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::database::migrations::run(&mut conn).unwrap();
+        Database::new(conn)
+    }
+
+    fn default_model(db: &Database) -> Option<String> {
+        ModelManager::list_models(db)
+            .unwrap()
+            .into_iter()
+            .find(|model| model.is_default)
+            .map(|model| model.id)
+    }
+
+    #[test]
+    fn set_default_model_is_atomic() {
+        let db = test_db();
+        db.get()
+            .unwrap()
+            .execute_batch(
+                "UPDATE whisper_models SET is_downloaded = 1 WHERE id = 'base';
+                 UPDATE whisper_models SET is_default = (id = 'base');",
+            )
+            .unwrap();
+
+        // Not downloaded: rejected, and the old default stays.
+        assert!(ModelManager::set_default_model("small", &db).is_err());
+        assert_eq!(default_model(&db).as_deref(), Some("base"));
+
+        // Setting the new default fails in the database: clearing the old one is undone.
+        db.get()
+            .unwrap()
+            .execute_batch(
+                "UPDATE whisper_models SET is_downloaded = 1 WHERE id = 'small';
+                 CREATE TRIGGER fail_new_default BEFORE UPDATE OF is_default ON whisper_models
+                 WHEN NEW.is_default = 1 BEGIN SELECT RAISE(ABORT, 'disk error'); END;",
+            )
+            .unwrap();
+        assert!(ModelManager::set_default_model("small", &db).is_err());
+        assert_eq!(default_model(&db).as_deref(), Some("base"));
+    }
 
     #[test]
     fn test_model_path_format() {
