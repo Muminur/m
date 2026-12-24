@@ -373,11 +373,12 @@ fn salvage_file(path: &Path) -> Result<Option<WavInfo>, AppError> {
 }
 
 /// Repair whatever a recording left on disk. Returns `None` when it holds no
-/// audio at all.
+/// audio at all, and an error when nothing could be saved or the first file may
+/// still be readable later.
 fn salvage(files: &RecordingFiles) -> Result<Option<(RecordingFiles, WavInfo)>, AppError> {
-    let audio = salvage_file(&files.audio)?;
+    let audio = salvage_file(&files.audio);
+    // One unreadable half must not cost the user the other one.
     let system = match &files.system {
-        // One unreadable half must not cost the user the other one.
         Some(path) => salvage_file(path)
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "system audio could not be recovered");
@@ -385,6 +386,22 @@ fn salvage(files: &RecordingFiles) -> Result<Option<(RecordingFiles, WavInfo)>, 
             })
             .map(|info| (path.clone(), info)),
         None => None,
+    };
+    let audio = match audio {
+        Ok(info) => info,
+        // A file that is not a WAV stays that way, so the other half is saved
+        // without it and it is left on disk. Any other failure may pass: it is
+        // returned, the marker stays and the next start tries again.
+        Err(
+            error @ AppError::AudioError {
+                code: AudioErrorCode::InvalidAudioFormat,
+                ..
+            },
+        ) if system.is_some() => {
+            tracing::warn!(%error, "microphone audio could not be recovered");
+            None
+        }
+        Err(error) => return Err(error),
     };
     Ok(match (audio, system) {
         (Some(info), system) => Some((
@@ -1961,6 +1978,91 @@ mod tests {
         assert_eq!(host.rows()[0].id, good);
         assert!(broken_path.exists());
         assert_eq!(interrupted_recordings(dir.path()), [broken]);
+    }
+
+    /// The marker and the two files of a `Both` recording that was cut short.
+    fn interrupted_pair(dir: &Path) -> (String, PathBuf, PathBuf) {
+        let id = Uuid::new_v4().to_string();
+        write_marker(dir, &id, &marker("both")).unwrap();
+        let mic = dir.join(format!("{id}_mic.wav"));
+        let system = dir.join(format!("{id}_system.wav"));
+        (id, mic, system)
+    }
+
+    #[test]
+    fn damaged_microphone_file_does_not_cost_the_system_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = TestHost::new(dir.path());
+        let (_, mic, system) = interrupted_pair(dir.path());
+        std::fs::write(&mic, [0u8; 4096]).unwrap();
+        write_unfinished_wav(&system, 10, 1);
+
+        assert_eq!(recover(&host), 1);
+
+        let row = &host.rows()[0];
+        assert_eq!(row.audio_path, system.to_string_lossy());
+        assert_eq!(row.system_audio_path, None);
+        assert_eq!(row.duration_ms, 10);
+        assert!(interrupted_recordings(dir.path()).is_empty());
+        assert_eq!(std::fs::read(&mic).unwrap(), [0u8; 4096]);
+    }
+
+    #[test]
+    fn recording_with_two_damaged_files_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = TestHost::new(dir.path());
+        let (id, mic, system) = interrupted_pair(dir.path());
+        std::fs::write(&mic, [0u8; 4096]).unwrap();
+        std::fs::write(&system, [0u8; 4096]).unwrap();
+
+        assert_eq!(recover(&host), 0);
+
+        assert_eq!(files_in(dir.path()).len(), 3);
+        assert_eq!(interrupted_recordings(dir.path()), [id]);
+        assert_eq!(host.transcripts(), 0);
+    }
+
+    /// A file that cannot be opened may open the next time, so the marker stays
+    /// and the other half is not saved without it.
+    #[test]
+    fn microphone_file_that_cannot_be_opened_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = TestHost::new(dir.path());
+        let (id, mic, system) = interrupted_pair(dir.path());
+        write_unfinished_wav(&mic, 10, 1);
+        write_unfinished_wav(&system, 10, 1);
+        let writable = std::fs::metadata(&mic).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&mic, read_only).unwrap();
+
+        assert_eq!(recover(&host), 0);
+        assert_eq!(interrupted_recordings(dir.path()), [id]);
+        assert_eq!(host.transcripts(), 0);
+
+        std::fs::set_permissions(&mic, writable).unwrap();
+        assert_eq!(recover(&host), 1);
+        assert_eq!(host.rows()[0].audio_path, mic.to_string_lossy());
+        assert!(host.rows()[0].system_audio_path.is_some());
+    }
+
+    #[test]
+    fn failed_stop_with_a_damaged_microphone_file_saves_the_system_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = TestHost::new(dir.path());
+        let manager = RecordingManager::new();
+        let control = Control::default();
+        let id = start_source(&manager, &host, &control, AudioSource::Both);
+        std::fs::write(dir.path().join(format!("{id}_mic.wav")), [0u8; 4096]).unwrap();
+        control.finalize_fails.store(true, Ordering::SeqCst);
+
+        let saved = manager.finish(&host, None).unwrap();
+
+        assert!(
+            saved.audio_path.ends_with("_system.wav"),
+            "{}",
+            saved.audio_path
+        );
     }
 
     #[test]
