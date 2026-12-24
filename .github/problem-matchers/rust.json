@@ -1,0 +1,47 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "rust-diagnostic",
+      "fromPath": "src-tauri/Cargo.toml",
+      "pattern": [
+        {
+          "regexp": "^(error|warning)(?:\\[([^\\]]+)\\])?: (.+)$",
+          "severity": 1,
+          "code": 2,
+          "message": 3
+        },
+        {
+          "regexp": "^\\s*--> (.+):(\\d+):(\\d+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3
+        }
+      ]
+    },
+    {
+      "owner": "rust-test-failure",
+      "pattern": [
+        {
+          "regexp": "^test (.+?)(?: - should panic)? \\.\\.\\. FAILED$",
+          "message": 1
+        }
+      ]
+    },
+    {
+      "owner": "rust-test-panic",
+      "fromPath": "src-tauri/Cargo.toml",
+      "pattern": [
+        {
+          "regexp": "^thread '.*'(?: \\(\\d+\\))? panicked at (.+):(\\d+):(\\d+):$",
+          "file": 1,
+          "line": 2,
+          "column": 3
+        },
+        {
+          "regexp": "^(.+)$",
+          "message": 1
+        }
+      ]
+    }
+  ]
+}
