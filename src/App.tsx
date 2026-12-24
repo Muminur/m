@@ -13,6 +13,7 @@ import { initTrayBridge } from "./lib/trayBridge";
 import { initAutoTranslate } from "./lib/autoTranslate";
 import { initWatchFolderBridge } from "./lib/watchFolderBridge";
 import { initRecordingBridge } from "./lib/recordingBridge";
+import { initLibraryBridge } from "./lib/libraryBridge";
 import i18n from "./i18n";
 
 const SettingsPage = lazy(() =>
@@ -205,6 +206,25 @@ function AppInner() {
       })
       .catch((error) => {
         console.error("[watchFolder] listener setup failed:", error);
+      });
+    return () => {
+      cancelled = true;
+      unmount?.();
+    };
+  }, []);
+
+  // The library list stays mounted on every route, so it is told to reload
+  // when a transcription ends or a recording is saved.
+  useEffect(() => {
+    let cancelled = false;
+    let unmount: (() => void) | null = null;
+    initLibraryBridge()
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unmount = dispose;
+      })
+      .catch((error) => {
+        console.error("[library] listener setup failed:", error);
       });
     return () => {
       cancelled = true;
