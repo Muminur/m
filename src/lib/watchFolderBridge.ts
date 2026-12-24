@@ -5,6 +5,7 @@ import { DEFAULT_PARAMS } from "@/components/transcription/transcriptionParams";
 import { useSettingsStore } from "@/stores/settingsStore";
 import type { AppSettings, WhisperModel } from "./types";
 import { formatError } from "./formatError";
+import { isTranscriptionBusyError } from "./transcriptionErrors";
 import i18n from "@/i18n";
 
 interface WatchFileDetectedEvent {
@@ -237,7 +238,7 @@ async function processNext(): Promise<void> {
     }
   } catch (error) {
     const message = formatError(error);
-    if (message.toLowerCase().includes("transcription job is already running")) {
+    if (isTranscriptionBusyError(error)) {
       retryTimer = setTimeout(() => {
         retryTimer = null;
         void processNext();

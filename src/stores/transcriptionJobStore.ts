@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import type { TranscriptionParams } from "@/components/transcription/transcriptionParams";
 import { formatError } from "@/lib/formatError";
+import { isTranscriptionBusyError } from "@/lib/transcriptionErrors";
 
 /**
  * The file transcription and the YouTube import started on the Transcribe page.
@@ -88,8 +89,6 @@ interface YouTubeImportResult {
   title: string;
 }
 
-/** The backend's wording for a start rejected while another job runs. */
-const BUSY_MESSAGE = "transcription job is already running";
 const MAX_EARLY_ENDS = 32;
 
 // A job can end before the start command has said which job is ours.
@@ -168,14 +167,13 @@ export const useTranscriptionJobStore = create<TranscriptionJobState>((set, get)
         return ids;
       } catch (error) {
         earlyEnds.clear();
-        const message = formatError(error);
         patchJob({
           jobId: null,
           transcriptId: null,
           status: "error",
           cancelRequested: false,
-          error: message,
-          rejectedBusy: message.toLowerCase().includes(BUSY_MESSAGE),
+          error: formatError(error),
+          rejectedBusy: isTranscriptionBusyError(error),
           watched: get().viewers > 0,
         });
         return null;
