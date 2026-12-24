@@ -10,6 +10,7 @@ import type {
   Tag,
 } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
+import { useTranscriptStore } from "@/stores/transcriptStore";
 
 interface LibraryState {
   transcripts: Transcript[];
@@ -207,6 +208,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       } else {
         await invoke("trash_transcript", { transcriptId: id });
       }
+      // A page showing it has to leave: reading it again is how it finds that out.
+      void useTranscriptStore.getState().refreshTranscript(id);
       await reloadLoadedRows();
     } catch (err) {
       set({ error: formatError(err) });

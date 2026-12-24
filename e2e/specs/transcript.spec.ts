@@ -64,3 +64,17 @@ test("a transcript that no longer exists leads back to the library", async ({ pa
   ).toBeVisible();
   await expect(page).toHaveURL(/\/library$/);
 });
+
+test("moving the open transcript to the Trash leaves its page", async ({ page, tauri }) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", audioPath: "C:/audio/memo.wav" })];
+  await page.goto("/library/memo");
+  const main = page.getByRole("main");
+  const transcribe = main.getByRole("button", { name: "Transcribe" });
+  await expect(transcribe).toBeVisible();
+
+  await page.getByRole("button", { name: "Move Memo to Trash" }).click();
+
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(main.getByText("Select a transcript to view")).toBeVisible();
+  await expect(transcribe).toHaveCount(0);
+});

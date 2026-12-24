@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
+import { LibraryList } from "@/components/library/LibraryList";
 import { TranscriptDetail } from "@/components/library/TranscriptDetail";
+import { useLibraryStore } from "@/stores/libraryStore";
 import { useTranscribingStore } from "@/stores/transcribingStore";
 import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
 import { useTranscriptStore } from "@/stores/transcriptStore";
@@ -530,4 +532,95 @@ describe("completion of a job started from this page", () => {
     observer.disconnect();
     expect(noticeShown).toBe(false);
   });
+});
+
+describe("removing the open transcript", () => {
+  const select = () => screen.queryByText("Select a transcript to view");
+  const transcribe = () => screen.queryByRole("button", { name: "Transcribe" });
+  const location = () => screen.getByTestId("location").textContent;
+
+  /** The list and the page side by side, as the app lays them out. */
+  async function openBesideList(route: string) {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={[route]}>
+          <Probe />
+          <Routes>
+            {["/library", "/library/:id"].map((path) => (
+              <Route
+                key={path}
+                path={path}
+                element={
+                  <>
+                    <LibraryList />
+                    <TranscriptDetail />
+                  </>
+                }
+              />
+            ))}
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+  }
+
+  const clickTrash = (id: string) =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: `Move Title ${id} to Trash` }));
+    });
+
+  beforeEach(() => {
+    useLibraryStore.setState(useLibraryStore.getInitialState(), true);
+    database = { a: [], b: ["beta"] };
+    // Like the backend, which reads a trashed or deleted transcript as missing.
+    const remove = (args: Record<string, unknown>) => {
+      delete database[args.transcriptId as string];
+    };
+    overrides.trash_transcript = remove;
+    overrides.permanently_delete_transcript = remove;
+    overrides.list_transcripts = () => {
+      const items = Object.keys(database).map((id) => detail(id).transcript);
+      return { items, total: items.length, page: 0, pageSize: 50 };
+    };
+  });
+
+  it("leaves its page when it is moved to the Trash from the list, not when another is", async () => {
+    await openBesideList("/library/a?filter=starred");
+
+    await clickTrash("b");
+    expect(location()).toBe("/library/a?filter=starred");
+    expect(transcribe()).toBeInTheDocument();
+    expect(callsTo("get_transcript")).toHaveLength(1);
+
+    await clickTrash("a");
+    expect(location()).toBe("/library?filter=starred");
+    expect(select()).toBeInTheDocument();
+    expect(transcribe()).not.toBeInTheDocument();
+    expect(mocks.toast.info).toHaveBeenCalledWith(
+      "This transcript is in the trash or has been deleted."
+    );
+  });
+
+  it.each([false, true])(
+    "leaves its page once something else has removed it (permanently: %s)",
+    async (permanent) => {
+      const remove = () => act(() => useLibraryStore.getState().deleteTranscript("a", permanent));
+      const command = permanent ? "permanently_delete_transcript" : "trash_transcript";
+      const works = overrides[command];
+      overrides[command] = () => {
+        throw databaseError("database is locked");
+      };
+      await openBesideList("/library/a");
+
+      // A removal that failed leaves the transcript, and so the page, as it was.
+      await remove();
+      expect(location()).toBe("/library/a");
+      expect(callsTo("get_transcript")).toHaveLength(1);
+
+      overrides[command] = works;
+      await remove();
+      expect(location()).toBe("/library");
+      expect(transcribe()).not.toBeInTheDocument();
+    }
+  );
 });
