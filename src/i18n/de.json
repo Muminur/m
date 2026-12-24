@@ -108,7 +108,7 @@
   },
   "captions": {
     "title": "Untertitel",
-    "subtitle": "Starten oder stoppen Sie Live-Untertitel und prüfen Sie den zuletzt erkannten Text.",
+    "subtitle": "Live-Untertitel sind in dieser Version nicht verfügbar.",
     "control_center": "Steuerzentrale",
     "current_session": "Aktuelle Sitzung",
     "session_status": "Status: {{status}} · Quelle: {{source}}",
@@ -127,7 +127,8 @@
     "control_source_combined": "Kombiniert",
     "start": "Untertitel starten",
     "stop": "Untertitel stoppen",
-    "captioning": "Untertitelung..."
+    "captioning": "Untertitelung...",
+    "unavailable_hint": "Um Sprache in Text umzuwandeln, nehmen Sie sie auf der Seite Aufnahme auf oder wählen Sie unter Datei transkribieren eine Datei aus."
   },
   "integrations": {
     "title": "Integrationen",

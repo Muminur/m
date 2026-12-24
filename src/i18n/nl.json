@@ -108,7 +108,7 @@
   },
   "captions": {
     "title": "Ondertiteling",
-    "subtitle": "Start of stop live ondertiteling en bekijk de laatst herkende tekst.",
+    "subtitle": "Live ondertiteling is in deze versie niet beschikbaar.",
     "control_center": "Bedieningscentrum",
     "current_session": "Huidige sessie",
     "session_status": "Status: {{status}} · Bron: {{source}}",
@@ -127,7 +127,8 @@
     "control_source_combined": "Gecombineerd",
     "start": "Ondertiteling starten",
     "stop": "Ondertiteling stoppen",
-    "captioning": "Ondertiteling..."
+    "captioning": "Ondertiteling...",
+    "unavailable_hint": "Neem op via de pagina Opname of kies een bestand bij Bestand transcriberen om spraak naar tekst om te zetten."
   },
   "integrations": {
     "title": "Integraties",

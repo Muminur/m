@@ -108,7 +108,7 @@
   },
   "captions": {
     "title": "Captions",
-    "subtitle": "Start or stop live captions and review the latest recognized text.",
+    "subtitle": "Live captions are not available in this version.",
     "control_center": "Control Center",
     "current_session": "Current Session",
     "session_status": "Status: {{status}} · Source: {{source}}",
@@ -127,7 +127,8 @@
     "control_source_combined": "Combined",
     "start": "Start Captions",
     "stop": "Stop Captions",
-    "captioning": "Captioning..."
+    "captioning": "Captioning...",
+    "unavailable_hint": "To turn speech into text, record it on the Recording page or choose a file under Transcribe File."
   },
   "integrations": {
     "title": "Integrations",
