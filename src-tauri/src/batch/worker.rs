@@ -61,7 +61,7 @@ pub async fn process_item(
         let duration_ms = decoded.duration_ms;
 
         // Step 2: Resample to whisper format (mono 16kHz)
-        let pcm = decode::resample_to_whisper(&decoded)?;
+        let pcm = decode::resample_to_whisper(decoded)?;
 
         // Step 3: Build transcription params
         let params = TranscriptionParams {

@@ -286,7 +286,7 @@ fn run_transcription_thread(
     let duration_ms = decoded.duration_ms;
 
     // Step 2: Convert to mono 16kHz PCM for whisper
-    let pcm = decode::resample_to_whisper(&decoded)?;
+    let pcm = decode::resample_to_whisper(decoded)?;
 
     if abort_flag.load(Ordering::SeqCst) {
         emit_cancelled(app_handle, job_id, transcript_id, 0);
