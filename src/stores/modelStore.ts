@@ -109,13 +109,19 @@ export const useModelStore = create<ModelState>((set, get) => ({
       get().loadModels();
     });
 
-    listen<{ modelId: string; error: string }>("model:download-error", (event) => {
-      const { modelId, error } = event.payload;
-      set((s) => {
-        const progress = { ...s.downloadProgress };
-        delete progress[modelId];
-        return { downloadProgress: progress, error };
-      });
-    });
+    listen<{ modelId: string; error: string; cancelled?: boolean }>(
+      "model:download-error",
+      (event) => {
+        const { modelId, error, cancelled } = event.payload;
+        set((s) => {
+          const progress = { ...s.downloadProgress };
+          delete progress[modelId];
+          // A cancel the user asked for also ends the download here, but is no failure.
+          return cancelled === true
+            ? { downloadProgress: progress }
+            : { downloadProgress: progress, error };
+        });
+      }
+    );
   },
 }));

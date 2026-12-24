@@ -186,5 +186,28 @@ describe("modelStore", () => {
       expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
       expect(useModelStore.getState().error).toBe("network failure");
     });
+
+    it.each([
+      [true, "Model error: Download cancelled", null],
+      [false, "Download failed: connection reset", "Download failed: connection reset"],
+    ])(
+      "on download-error with cancelled: %s, clears the progress and reports accordingly",
+      async (cancelled, error, reported) => {
+        mockInvoke.mockResolvedValue([]);
+        await useModelStore.getState().loadModels();
+        useModelStore.setState({
+          downloadProgress: {
+            base: { modelId: "base", bytesDownloaded: 50, totalBytes: 100, percentage: 50 },
+          },
+        });
+
+        eventCallbacks["model:download-error"]?.({
+          payload: { modelId: "base", error, cancelled },
+        });
+
+        expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
+        expect(useModelStore.getState().error).toBe(reported);
+      }
+    );
   });
 });
