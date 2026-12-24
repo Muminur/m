@@ -124,6 +124,23 @@ export function TranscriptDetail() {
       }
     };
 
+    const clearStallTimer = () => {
+      if (stallTimeoutRef.current) {
+        clearTimeout(stallTimeoutRef.current);
+        stallTimeoutRef.current = null;
+      }
+    };
+
+    // The job ended without a result: nothing more will stream. Reading the
+    // transcript again also finds out whether it still exists, because the
+    // backend removes the empty one of a failed or cancelled file job.
+    const endWithoutResult = () => {
+      clearStallTimer();
+      setIsTranscribing(false);
+      setStreamingSegments([]);
+      void refreshTranscript(id);
+    };
+
     void on<SegmentEvent>("transcription:segment", (event) => {
       if (event.payload.transcriptId !== id) return;
       setIsTranscribing(true);
@@ -162,10 +179,7 @@ export function TranscriptDetail() {
 
     void on<TranscriptionCompleteEvent>("transcription:complete", async (event) => {
       if (event.payload.transcriptId !== id) return;
-      if (stallTimeoutRef.current) {
-        clearTimeout(stallTimeoutRef.current);
-        stallTimeoutRef.current = null;
-      }
+      clearStallTimer();
       // Reload from DB to get persisted data with real IDs. The streamed rows
       // stay until then, so the page does not flash empty.
       await refreshTranscript(id);
@@ -179,22 +193,20 @@ export function TranscriptDetail() {
       (event) => {
         // Only process scoped errors for this open transcript.
         if (event.payload.transcriptId !== id) return;
-        if (stallTimeoutRef.current) {
-          clearTimeout(stallTimeoutRef.current);
-          stallTimeoutRef.current = null;
-        }
-        setIsTranscribing(false);
-        setStreamingSegments([]);
+        endWithoutResult();
         toast.error(`Transcription failed: ${event.payload.error}`, { duration: 10000 });
       }
     );
+
+    // Whoever cancelled says so; the page only stops showing the job.
+    void on<{ transcriptId?: string }>("transcription:cancelled", (event) => {
+      if (event.payload.transcriptId === id) endWithoutResult();
+    });
+
     return () => {
       active = false;
       unlisteners.forEach((unlisten) => unlisten());
-      if (stallTimeoutRef.current) {
-        clearTimeout(stallTimeoutRef.current);
-        stallTimeoutRef.current = null;
-      }
+      clearStallTimer();
     };
   }, [id, refreshTranscript]);
 

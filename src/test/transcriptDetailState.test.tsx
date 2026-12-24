@@ -274,6 +274,7 @@ describe("guards by transcript id", () => {
     await open("/library/a", true);
 
     expect(attached.map(({ name }) => name).sort()).toEqual([
+      "transcription:cancelled",
       "transcription:complete",
       "transcription:error",
       "transcription:segment",
