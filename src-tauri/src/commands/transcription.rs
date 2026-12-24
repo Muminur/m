@@ -250,13 +250,13 @@ pub async fn get_transcript(
     db: State<'_, Arc<Database>>,
 ) -> Result<TranscriptDetail, AppError> {
     let conn = db.get()?;
+    load_transcript_detail(&conn, &id)
+}
 
-    let transcript = transcripts::get_by_id(&conn, &id)?.ok_or_else(|| AppError::StorageError {
-        code: crate::error::StorageErrorCode::DatabaseError,
-        message: format!("Transcript '{}' not found", id),
-    })?;
+fn load_transcript_detail(conn: &Connection, id: &str) -> Result<TranscriptDetail, AppError> {
+    let transcript = transcripts::get_by_id(conn, id)?.ok_or_else(|| transcript_not_found(id))?;
 
-    let segs = segments::get_by_transcript(&conn, &id)?;
+    let segs = segments::get_by_transcript(conn, id)?;
 
     // Query speakers for this transcript
     let mut stmt = conn
@@ -486,5 +486,31 @@ mod tests {
         let refusal = audio_refusal(&db, &id);
 
         assert!(refusal.contains("missing or not a file"), "{refusal}");
+    }
+
+    /// The frontend has no error code to go by: it tells a transcript that does
+    /// not exist from any other load failure by the exact message, and then
+    /// leaves the page. Both sides of that contract are checked here.
+    #[test]
+    fn missing_transcript_message_is_the_one_the_frontend_compares() {
+        const EXPECTED: &str = "Transcript '${id}' not found";
+        let store = include_str!("../../../src/stores/transcriptStore.ts");
+        assert!(
+            store.contains(&format!("message === `{EXPECTED}`")),
+            "transcriptStore.ts no longer compares the message with `{EXPECTED}`"
+        );
+
+        let (db, trashed) = database_with_audio(None);
+        let conn = db.get().unwrap();
+        transcripts::soft_delete(&conn, &trashed).unwrap();
+
+        for id in ["no-such-id", trashed.as_str()] {
+            let Err(error) = load_transcript_detail(&conn, id) else {
+                panic!("'{id}' was loaded");
+            };
+            // What the webview receives.
+            let sent = serde_json::to_value(&error).unwrap();
+            assert_eq!(sent["detail"]["message"], EXPECTED.replace("${id}", id));
+        }
     }
 }
