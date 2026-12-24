@@ -116,6 +116,20 @@ describe("recordingBridge", () => {
     });
   });
 
+  it("clears the timer and meter when a recording ends without a Stop here", async () => {
+    dispose = await initRecordingBridge();
+    useRecordingStore.setState({ status: "recording", durationMs: 90_000, audioLevel: -12 });
+
+    // The device failed: the backend only announces that it is idle again.
+    emit("recording:status", { status: "idle", recordingId: null });
+
+    expect(useRecordingStore.getState()).toMatchObject({
+      status: "idle",
+      durationMs: 0,
+      audioLevel: -60,
+    });
+  });
+
   it("reports a failed recording once and links to what was saved", async () => {
     const navigate = vi.fn();
     // What StrictMode does: two mounts, the first one disposed again.

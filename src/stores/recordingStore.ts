@@ -21,6 +21,8 @@ interface RecordingState {
   durationMs: number;
   audioLevel: number; // dB, range -60..0
   isLoadingDevices: boolean;
+  /** A start request is on its way; the device may still be opening. */
+  isStarting: boolean;
   error: string | null;
 
   // Actions
@@ -42,6 +44,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   durationMs: 0,
   audioLevel: -60,
   isLoadingDevices: false,
+  isStarting: false,
   error: null,
 
   loadDevices: async () => {
@@ -55,16 +58,19 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   startRecording: async () => {
-    const { audioSource, selectedDeviceId } = get();
-    set({ error: null });
+    const { audioSource, selectedDeviceId, isStarting } = get();
+    // A second request would be refused as "already recording" and reported
+    // over the recording that the first one starts.
+    if (isStarting) return;
+    set({ error: null, isStarting: true });
     try {
       const recordingId = await invoke<string>("start_recording", {
         source: audioSource,
         deviceId: selectedDeviceId,
       });
-      set({ status: "recording", recordingId, durationMs: 0 });
+      set({ status: "recording", recordingId, durationMs: 0, isStarting: false });
     } catch (err) {
-      set({ error: formatError(err) });
+      set({ error: formatError(err), isStarting: false });
     }
   },
 

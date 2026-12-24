@@ -49,6 +49,9 @@ function applyStatus(status: RecordingStatus, recordingId?: string | null) {
       : status === "idle"
         ? { recordingId: null }
         : {}),
+    // A capture can end without a Stop from this window, which would leave the
+    // last elapsed time and level on screen.
+    ...(status === "idle" ? { durationMs: 0, audioLevel: -60 } : {}),
   });
 }
 

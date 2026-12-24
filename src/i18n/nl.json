@@ -30,7 +30,8 @@
     "system": "Systeemaudio",
     "both": "Microfoon + Systeem",
     "error_saved": "Probleem met de opname. Het opgenomen geluid is opgeslagen.",
-    "error_not_saved": "De opname kon niet worden opgeslagen."
+    "error_not_saved": "De opname kon niet worden opgeslagen.",
+    "device_not_connected": "{{device}} (niet aangesloten)"
   },
   "floating": {
     "start_failed": "Starten mislukt",

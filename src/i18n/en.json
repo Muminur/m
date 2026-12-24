@@ -30,7 +30,8 @@
     "system": "System Audio",
     "both": "Mic + System",
     "error_saved": "Recording problem. The recorded audio was saved.",
-    "error_not_saved": "The recording could not be saved."
+    "error_not_saved": "The recording could not be saved.",
+    "device_not_connected": "{{device}} (not connected)"
   },
   "floating": {
     "start_failed": "Start failed",

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { RecordingPanel } from "@/components/recording/RecordingPanel";
 import { useRecordingStore } from "@/stores/recordingStore";
 import { startTranscriptionInBackground } from "@/lib/autoTranscribe";
+import "@/i18n";
 
 const mockInvoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -51,6 +52,7 @@ describe("RecordingPanel", () => {
         durationMs: 0,
         audioLevel: 0,
         isLoadingDevices: false,
+        isStarting: false,
         error: null,
       });
     });
@@ -232,6 +234,85 @@ describe("RecordingPanel", () => {
       expect(mockNavigate).toHaveBeenCalledWith("/library/transcript-42");
     });
     expect(startTranscriptionInBackground).toHaveBeenCalledWith("/tmp/rec-42.wav", "transcript-42");
+  });
+
+  it("sends only one start while the device is still opening", async () => {
+    let opened!: (recordingId: string) => void;
+    let starts = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "start_recording") {
+        // The backend refuses a second request while the first one opens.
+        starts += 1;
+        if (starts > 1) return Promise.reject("Already recording");
+        return new Promise((resolve) => (opened = resolve));
+      }
+      if (cmd === "get_audio_devices") return Promise.resolve([]);
+      if (cmd === "is_system_audio_available") return Promise.resolve(false);
+      return Promise.resolve();
+    });
+    await act(async () => {
+      renderPanel();
+    });
+    const startButton = screen.getByRole("button", { name: /start recording/i });
+
+    await act(async () => {
+      fireEvent.click(startButton);
+    });
+    // The tray menu goes straight to the store.
+    await act(async () => {
+      void useRecordingStore.getState().startRecording();
+    });
+
+    expect(starts).toBe(1);
+    expect(startButton).toBeDisabled();
+
+    await act(async () => opened("rec-1"));
+    expect(screen.queryByText("Already recording")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /stop/i })).toBeEnabled();
+  });
+
+  it("keeps showing a selected device that is gone and stays usable when Start fails", async () => {
+    const reason =
+      "The selected input device 'USB Microphone' was not found. Reconnect it or choose another device.";
+    useRecordingStore.setState({ selectedDeviceId: "USB Microphone" });
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "get_audio_devices") {
+        return Promise.resolve([
+          { id: "Built-in", name: "Built-in", isDefault: true, isInput: true },
+        ]);
+      }
+      if (cmd === "is_system_audio_available") return Promise.resolve(false);
+      if (cmd === "start_recording") {
+        return Promise.reject({
+          kind: "AudioError",
+          detail: { code: "DeviceNotFound", message: reason },
+        });
+      }
+      return Promise.resolve();
+    });
+    await act(async () => {
+      renderPanel();
+    });
+
+    // Not "Default device": Start would still ask for the missing one.
+    const select = screen.getByRole("combobox");
+    expect(select).toHaveValue("USB Microphone");
+    expect(
+      screen.getByRole("option", { name: "USB Microphone (not connected)" })
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /start recording/i }));
+    });
+
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(useRecordingStore.getState().status).toBe("idle");
+    expect(screen.getByRole("button", { name: /start recording/i })).toBeEnabled();
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "Built-in" } });
+    });
+    expect(useRecordingStore.getState().selectedDeviceId).toBe("Built-in");
+    expect(screen.queryByRole("option", { name: /not connected/ })).not.toBeInTheDocument();
   });
 
   describe("level meter", () => {

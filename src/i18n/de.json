@@ -30,7 +30,8 @@
     "system": "Systemton",
     "both": "Mikrofon + System",
     "error_saved": "Problem bei der Aufnahme. Der aufgenommene Ton wurde gespeichert.",
-    "error_not_saved": "Die Aufnahme konnte nicht gespeichert werden."
+    "error_not_saved": "Die Aufnahme konnte nicht gespeichert werden.",
+    "device_not_connected": "{{device}} (nicht angeschlossen)"
   },
   "floating": {
     "start_failed": "Start fehlgeschlagen",

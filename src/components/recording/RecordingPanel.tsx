@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { Mic, Square, Pause, Play, Radio } from "lucide-react";
 import { useRecordingStore } from "@/stores/recordingStore";
 import { DeviceSelector } from "./DeviceSelector";
@@ -11,6 +12,7 @@ const LEVEL_POLL_MS = 100;
 
 export function RecordingPanel() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const {
     status,
     audioSource,
@@ -19,6 +21,7 @@ export function RecordingPanel() {
     error,
     devices,
     selectedDeviceId,
+    isStarting,
     loadDevices,
     startRecording,
     stopRecording,
@@ -115,6 +118,21 @@ export function RecordingPanel() {
   const isPaused = status === "paused";
   const isIdle = status === "idle";
 
+  // A selected device that has gone would otherwise read as "Default device"
+  // while Start still asks for it.
+  const listedDevices =
+    selectedDeviceId && !devices.some((device) => device.id === selectedDeviceId)
+      ? [
+          ...devices,
+          {
+            id: selectedDeviceId,
+            name: t("recording.device_not_connected", { device: selectedDeviceId }),
+            isDefault: false,
+            isInput: true,
+          },
+        ]
+      : devices;
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex-none bg-background border-b border-border px-6 py-4 pt-10">
@@ -128,7 +146,7 @@ export function RecordingPanel() {
         {/* Device & Source Selection */}
         <section className="space-y-4">
           <DeviceSelector
-            devices={devices}
+            devices={listedDevices}
             selectedDeviceId={selectedDeviceId}
             onSelect={setSelectedDevice}
             disabled={!isIdle}
@@ -201,7 +219,8 @@ export function RecordingPanel() {
           {isIdle ? (
             <button
               onClick={handleStart}
-              className="flex items-center gap-2 px-6 py-3 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors text-sm font-medium"
+              disabled={isStarting}
+              className="flex items-center gap-2 px-6 py-3 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors text-sm font-medium disabled:opacity-50"
             >
               <Mic size={18} />
               Start Recording
