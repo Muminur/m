@@ -56,6 +56,8 @@ impl HybridTranscriber {
                 message: format!("Audio file not found: {}", audio_path),
             });
         }
+        // The stored path was chosen by the webview: only audio is uploaded.
+        crate::audio::decode::ensure_supported_audio_file(audio)?;
 
         // Create the appropriate cloud provider
         let provider: Box<dyn crate::cloud_transcription::CloudTranscriptionProvider> =
@@ -300,6 +302,55 @@ mod tests {
         assert_eq!(row.language.as_deref(), Some("nl"));
         assert_eq!(row.word_count, 3);
         assert!(!undo_mgr.can_undo(None));
+    }
+
+    /// What refining a transcript whose stored audio is `file` fails with. The
+    /// guard is offline, so a file that gets as far as the upload is refused
+    /// there and nothing is sent.
+    async fn refine_offline(file: &std::path::Path) -> AppError {
+        let (conn, id, _) = seeded();
+        conn.execute(
+            "UPDATE transcripts SET audio_path = ?2 WHERE id = ?1",
+            rusqlite::params![id, file.to_str().unwrap()],
+        )
+        .unwrap();
+        let guard = Arc::new(NetworkGuard::new(NetworkPolicy::Offline).unwrap());
+        HybridTranscriber::new(guard)
+            .refine_with_cloud(
+                &id,
+                "openai_whisper",
+                "key",
+                &Database::new(conn),
+                &UndoManager::new(),
+            )
+            .await
+            .unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn refine_does_not_upload_a_file_that_is_not_audio() {
+        let folder = tempfile::tempdir().unwrap();
+        let notes = folder.path().join("notes.txt");
+        let talk = folder.path().join("talk.wav");
+        for file in [&notes, &talk] {
+            std::fs::write(file, b"secret").unwrap();
+        }
+
+        let refused = refine_offline(&notes).await;
+        let sent = refine_offline(&talk).await;
+
+        assert!(
+            matches!(
+                refused,
+                AppError::AudioError {
+                    code: crate::error::AudioErrorCode::UnsupportedFormat,
+                    ..
+                }
+            ),
+            "{refused:?}"
+        );
+        // An audio file does get as far as the upload.
+        assert!(matches!(sent, AppError::NetworkError { .. }), "{sent:?}");
     }
 
     #[test]
