@@ -70,6 +70,7 @@ interface TranscriptionJobState {
   selectFile: (file: SelectedFile) => void;
   /** Transcribe the selected file. Resolves null if no job was started. */
   startFileJob: (modelId: string, params: TranscriptionParams) => Promise<JobIds | null>;
+  /** Ask the backend to stop the file job; its end still arrives as an event. */
   cancelFileJob: () => Promise<void>;
   /** Forget a finished job. */
   dismissFileJob: () => void;
@@ -101,6 +102,8 @@ export function isFileJobActive(job: FileTranscriptionJob | null): boolean {
 export const useTranscriptionJobStore = create<TranscriptionJobState>((set, get) => {
   const patchJob = (patch: Partial<FileTranscriptionJob>) =>
     set((state) => (state.fileJob ? { fileJob: { ...state.fileJob, ...patch } } : state));
+  const stillRunning = (jobId: string) =>
+    isFileJobActive(get().fileJob) && get().fileJob?.jobId === jobId;
 
   return {
     selectedFile: null,
@@ -179,7 +182,22 @@ export const useTranscriptionJobStore = create<TranscriptionJobState>((set, get)
       }
     },
 
-    cancelFileJob: async () => {},
+    cancelFileJob: async () => {
+      const job = get().fileJob;
+      if (!job?.jobId || !isFileJobActive(job) || job.cancelRequested) return;
+      const { jobId } = job;
+      patchJob({ cancelRequested: true, error: null });
+
+      try {
+        const asked = await invoke<boolean>("cancel_transcription", { jobId });
+        // false: nothing to cancel, so the job's end event decides.
+        if (asked === false && stillRunning(jobId)) patchJob({ cancelRequested: false });
+      } catch (error) {
+        if (stillRunning(jobId)) {
+          patchJob({ cancelRequested: false, error: formatError(error) });
+        }
+      }
+    },
 
     dismissFileJob: () =>
       set((state) => (isFileJobActive(state.fileJob) ? state : { fileJob: null })),
@@ -256,6 +274,7 @@ export const useTranscriptionJobStore = create<TranscriptionJobState>((set, get)
             status: "complete",
             transcriptId: end.transcriptId,
             progress: 1,
+            error: null,
             watched,
           },
           // Keep a file picked while this one was running.
@@ -264,7 +283,7 @@ export const useTranscriptionJobStore = create<TranscriptionJobState>((set, get)
       } else if (end.kind === "error") {
         patchJob({ status: "error", error: end.error, watched });
       } else {
-        patchJob({ status: "cancelled", watched });
+        patchJob({ status: "cancelled", error: null, watched });
       }
     },
 

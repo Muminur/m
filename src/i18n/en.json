@@ -227,7 +227,8 @@
     "failed": "Could not transcribe {{file}}: {{error}}",
     "youtube_ready": "Downloaded {{title}}. It is ready to transcribe.",
     "open_transcribe": "Open Transcribe",
-    "youtube_failed": "YouTube import failed: {{error}}"
+    "youtube_failed": "YouTube import failed: {{error}}",
+    "cancelling": "Cancelling…"
   },
   "export": {
     "title": "Export",

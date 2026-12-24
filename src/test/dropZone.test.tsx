@@ -504,6 +504,104 @@ describe("DropZone", () => {
     });
   });
 
+  describe("cancel", () => {
+    const cancelButton = () => screen.getByRole("button", { name: "Cancel" });
+
+    async function clickCancel() {
+      await act(async () => {
+        fireEvent.click(cancelButton());
+      });
+    }
+
+    it("cancel_invokes_backend_with_job_id", async () => {
+      mockBackend({ cancel_transcription: () => Promise.resolve(true) });
+      await openPage();
+      await startJob();
+
+      await clickCancel();
+
+      expect(mockInvoke).toHaveBeenCalledWith("cancel_transcription", { jobId: "job-1" });
+      expect(screen.getByText("Cancelling…")).toBeInTheDocument();
+      expect(cancelButton()).toBeDisabled();
+
+      emit("transcription:cancelled", { ...IDS, segmentsSaved: 0 });
+      expect(screen.getByText("Transcription was cancelled.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Transcribe" })).toBeEnabled();
+    });
+
+    it("stops a job that was started before the page was left", async () => {
+      mockBackend({ cancel_transcription: () => Promise.resolve(true) });
+      const view = await openPage();
+      await startJob();
+      view.unmount();
+      await openPage();
+
+      await clickCancel();
+
+      expect(mockInvoke).toHaveBeenCalledWith("cancel_transcription", { jobId: "job-1" });
+    });
+
+    it("is offered only once the backend has named the job", async () => {
+      const start = deferred<typeof IDS>();
+      mockBackend({ transcribe_file: () => start.promise });
+      await openPage();
+      await startJob();
+      expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+      // Without transcription:started the command's answer is the only source.
+      await act(async () => start.resolve(IDS));
+      expect(cancelButton()).toBeEnabled();
+    });
+
+    it("works with the id from transcription:started before the command answers", async () => {
+      const start = deferred<typeof IDS>();
+      mockBackend({
+        transcribe_file: () => start.promise,
+        cancel_transcription: () => Promise.resolve(true),
+      });
+      await openPage();
+      await startJob();
+      emit("transcription:started", IDS);
+
+      await clickCancel();
+      expect(mockInvoke).toHaveBeenCalledWith("cancel_transcription", { jobId: "job-1" });
+
+      await act(async () => start.resolve(IDS));
+      expect(screen.getByText("Cancelling…")).toBeInTheDocument();
+    });
+
+    it("treats a refusal as nothing to cancel and waits for the job's end", async () => {
+      mockBackend({ cancel_transcription: () => Promise.resolve(false) });
+      await openPage();
+      await startJob();
+
+      await clickCancel();
+
+      expect(screen.queryByText("Cancelling…")).not.toBeInTheDocument();
+      expect(cancelButton()).toBeEnabled();
+
+      // The job had already finished: its event still arrives and decides.
+      emit("transcription:complete", IDS);
+      await waitFor(() => expect(currentPath()).toBe("/library/tx-1"));
+    });
+
+    it("shows why the request failed and keeps following the job", async () => {
+      mockBackend({
+        cancel_transcription: () => Promise.reject({ detail: { message: "IPC closed" } }),
+      });
+      await openPage();
+      await startJob();
+
+      await clickCancel();
+
+      expect(screen.getByText("IPC closed")).toBeInTheDocument();
+      expect(cancelButton()).toBeEnabled();
+      emit("transcription:progress", { jobId: "job-1", progress: 0.6 });
+      expect(screen.getByText("60%")).toBeInTheDocument();
+    });
+  });
+
   describe("toasts", () => {
     it("says a job failed after the user left the page", async () => {
       mockBackend();

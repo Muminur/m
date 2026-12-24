@@ -74,6 +74,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   const youtubeImport = useTranscriptionJobStore((s) => s.youtubeImport);
   const selectFile = useTranscriptionJobStore((s) => s.selectFile);
   const startFileJob = useTranscriptionJobStore((s) => s.startFileJob);
+  const cancelFileJob = useTranscriptionJobStore((s) => s.cancelFileJob);
   const importYouTube = useTranscriptionJobStore((s) => s.importYouTube);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -386,10 +387,22 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground flex items-center gap-1.5">
                 <Loader2 size={11} className="animate-spin" />
-                Transcribing…
+                {fileJob.cancelRequested ? t("transcription_jobs.cancelling") : "Transcribing…"}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {(Math.min(fileJob.progress, 1) * 100).toFixed(0)}%
+              <span className="flex items-center gap-3">
+                <span className="text-xs text-muted-foreground">
+                  {(Math.min(fileJob.progress, 1) * 100).toFixed(0)}%
+                </span>
+                {fileJob.jobId && (
+                  <button
+                    type="button"
+                    onClick={() => void cancelFileJob()}
+                    disabled={fileJob.cancelRequested}
+                    className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {t("common.cancel")}
+                  </button>
+                )}
               </span>
             </div>
             <div className="bg-primary/20 rounded-full h-1">

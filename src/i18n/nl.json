@@ -227,7 +227,8 @@
     "failed": "{{file}} kon niet worden getranscribeerd: {{error}}",
     "youtube_ready": "{{title}} is gedownload en kan worden getranscribeerd.",
     "open_transcribe": "Naar transcriberen",
-    "youtube_failed": "YouTube-import mislukt: {{error}}"
+    "youtube_failed": "YouTube-import mislukt: {{error}}",
+    "cancelling": "Annuleren…"
   },
   "export": {
     "title": "Exporteren",

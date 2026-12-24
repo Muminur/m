@@ -227,7 +227,8 @@
     "failed": "{{file}} konnte nicht transkribiert werden: {{error}}",
     "youtube_ready": "{{title}} wurde heruntergeladen und kann transkribiert werden.",
     "open_transcribe": "Zur Transkription",
-    "youtube_failed": "YouTube-Import fehlgeschlagen: {{error}}"
+    "youtube_failed": "YouTube-Import fehlgeschlagen: {{error}}",
+    "cancelling": "Wird abgebrochen…"
   },
   "export": {
     "title": "Exportieren",
