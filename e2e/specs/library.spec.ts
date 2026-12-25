@@ -227,6 +227,43 @@ test("an Enter held on the confirming button asks nothing more", async ({ page, 
   expect(tauri.callsTo("permanently_delete_transcript")).toEqual([{ transcriptId: "memo" }]);
 });
 
+// A double click that asks ends on the question, and one that answers ends on
+// the page behind it. Neither may leave a word selected.
+test("no double click on the delete question selects any text", async ({ page, tauri }) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", isDeleted: true })];
+  await page.goto("/library?filter=trash");
+  const remove = page.getByRole("button", { name: "Permanently delete Memo" });
+  const question = page.getByRole("alertdialog");
+  const button = (name: string) => question.getByRole("button", { name });
+  const selected = () => page.evaluate(() => window.getSelection()!.toString());
+
+  await remove.dblclick();
+  expect(await selected()).toBe("");
+  await question.getByText(/cannot be undone/).dblclick();
+  expect(await selected()).toBe("");
+
+  await button("Cancel").dblclick();
+  await expect(question).toBeHidden();
+  expect(await selected()).toBe("");
+
+  // Around it: a no as well, here over the heading of the list.
+  await remove.click();
+  const heading = await page.getByRole("heading", { name: "Library" }).boundingBox();
+  await page.mouse.dblclick(heading!.x + 5, heading!.y + 5);
+  await expect(question).toBeHidden();
+  expect(await selected()).toBe("");
+
+  await remove.click();
+  await button("Delete").dblclick();
+  await expect(rows(page)).toHaveCount(0);
+  expect(await selected()).toBe("");
+  expect(tauri.callsTo("permanently_delete_transcript")).toEqual([{ transcriptId: "memo" }]);
+
+  // A double click of its own selects a word as ever.
+  await page.getByText("Select a transcript to view").dblclick();
+  expect(await selected()).not.toBe("");
+});
+
 test("after a delete the focus stays in the list", async ({ page, tauri }) => {
   tauri.data.transcripts = [
     transcript("memo", { title: "Memo", isDeleted: true, createdAt: 2_000 }),

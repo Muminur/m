@@ -119,6 +119,31 @@ describe("confirmDestructive", () => {
     expect(answers).not.toHaveBeenCalled();
   });
 
+  // And the one that answers does nothing more. Its first click closes the
+  // question, so its second press lands on the page, where it would select a word.
+  describe("a double click that answered", () => {
+    /** False when the press's default, selecting text, was called off. */
+    const press = (detail: number) => fireEvent.mouseDown(document.body, { detail });
+
+    it.each<[string, () => HTMLElement]>([
+      ["Cancel", () => button("Keep")],
+      ["the confirming button", () => button("Wipe")],
+      ["the page around it", outside],
+    ])("selects nothing with its later presses, after a click on %s", async (_on, target) => {
+      const { user } = await open();
+      const remove = vi.spyOn(window, "removeEventListener");
+
+      await user.click(target());
+
+      expect([press(2), press(3)]).toEqual([false, false]);
+      // A press of its own is left alone, and nothing is listening after it.
+      expect(press(1)).toBe(true);
+      expect(remove).toHaveBeenCalledWith("mousedown", expect.any(Function), true);
+      expect(press(2)).toBe(true);
+      remove.mockRestore();
+    });
+  });
+
   // Holding Enter on the control that asked repeats it onto Cancel.
   it("is not answered by an Enter key that is being held down", async () => {
     const { user } = await open();

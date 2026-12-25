@@ -82,17 +82,23 @@ function ConfirmDialog({ question }: { question: Question }) {
     };
   }, [opener, answer]);
 
+  const answerByClick = (confirmed: boolean, { detail }: { detail: number }) => {
+    // The click a key makes has no count, and no second press to follow it.
+    if (detail > 0) keepDoubleClickFromSelecting();
+    answer(confirmed);
+  };
+
   return (
     <div
       ref={overlayRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      className="fixed inset-0 z-50 flex select-none items-center justify-center bg-black/50"
       onClickCapture={(event) => {
         // The second click of the double click that asked lands somewhere on this
         // dialog, maybe on a button. It is no answer.
         if (event.detail > 1) event.stopPropagation();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) answer(false);
+        if (event.target === event.currentTarget) answerByClick(false, event);
       }}
     >
       <div
@@ -112,7 +118,7 @@ function ConfirmDialog({ question }: { question: Question }) {
           <button
             ref={cancelRef}
             type="button"
-            onClick={() => answer(false)}
+            onClick={(event) => answerByClick(false, event)}
             className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {labels.cancel}
@@ -120,7 +126,7 @@ function ConfirmDialog({ question }: { question: Question }) {
           <button
             ref={confirmRef}
             type="button"
-            onClick={() => answer(true)}
+            onClick={(event) => answerByClick(true, event)}
             className="rounded-md bg-destructive px-3 py-1.5 text-sm font-medium text-destructive-foreground hover:bg-red-700 dark:hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {labels.confirm}
@@ -156,6 +162,20 @@ function ignoreRepeats(key: string) {
   window.addEventListener("keydown", handleKey, true);
   window.addEventListener("keyup", handleRelease, true);
   window.addEventListener("blur", stop);
+}
+
+/**
+ * Call when a click answers. It may be the first of a double click, whose second
+ * press lands on the page behind and would select a word there. Until a press
+ * that starts a click of its own, no press selects anything.
+ */
+function keepDoubleClickFromSelecting() {
+  const handlePress = (event: MouseEvent) => {
+    // The count of clicks in this run of them: 1 starts a new run.
+    if (event.detail > 1) event.preventDefault();
+    else window.removeEventListener("mousedown", handlePress, true);
+  };
+  window.addEventListener("mousedown", handlePress, true);
 }
 
 /**
