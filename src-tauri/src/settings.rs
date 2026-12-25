@@ -308,6 +308,28 @@ fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
     write_atomically(to, |copy| io::copy(&mut original, copy).map(drop))
 }
 
+/// Give the file at `path` the second name `other`. Both names stand for the
+/// same contents, so this keeps the old ones only because
+/// [`write_atomically`] puts a new file at `path` and never writes into the one
+/// that is there.
+fn add_name(path: &Path, other: &Path) -> io::Result<()> {
+    retry_while_busy(|| {
+        #[cfg(windows)]
+        check_replaceable(path)?;
+        std::fs::hard_link(path, other)
+    })
+}
+
+/// Fails while another program holds the file in a way that rules out replacing
+/// it. Windows would still give such a file a second name, but the save would
+/// fail, and the second name could not be removed again either.
+#[cfg(windows)]
+fn check_replaceable(path: &Path) -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    OpenOptions::new().access_mode(DELETE).open(path).map(drop)
+}
+
 /// Remove a copy that is not needed after all. Returns whether it is gone.
 fn remove_copy(copy: &Path) -> bool {
     match retry_while_busy(|| std::fs::remove_file(copy)) {
@@ -597,46 +619,54 @@ impl AppSettings {
         save: fn(&Self, &Path) -> Result<(), AppError>,
     ) -> Result<(), AppError> {
         let kept = backup_path(path, label);
-        match copy_whole(path, &kept) {
-            Ok(()) => {
-                save(self, path).inspect_err(|_| {
-                    remove_copy(&kept);
-                })?;
-            }
+        let has_second_name = match copy_whole(path, &kept) {
+            Ok(()) => true,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return save(self, path),
             Err(error) => {
-                tracing::warn!(%error, "could not copy the old settings file; moving it");
-                match retry_while_busy(|| std::fs::rename(path, &kept)) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                        return save(self, path);
-                    }
-                    Err(error) => {
-                        return Err(AppError::StorageError {
-                            code: StorageErrorCode::IoError,
-                            message: format!(
-                                "The settings were not saved, because the old settings file could \
-                                 not be kept under another name: {} ({error})",
-                                path.display()
-                            ),
-                        });
-                    }
+                tracing::warn!(%error, "could not copy the old settings file; linking it");
+                add_name(path, &kept)
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, "could not link the old settings file; moving it");
+                    })
+                    .is_ok()
+            }
+        };
+        if has_second_name {
+            save(self, path).inspect_err(|_| {
+                remove_copy(&kept);
+            })?;
+        } else {
+            // The last resort: until the save there is no settings file.
+            match retry_while_busy(|| std::fs::rename(path, &kept)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return save(self, path);
                 }
-                if let Err(save_error) = save(self, path) {
-                    return Err(match retry_while_busy(|| std::fs::rename(&kept, path)) {
-                        Ok(()) => save_error,
-                        Err(error) => {
-                            tracing::error!(%error, "could not put the settings file back");
-                            AppError::StorageError {
-                                code: StorageErrorCode::IoError,
-                                message: format!(
-                                    "{save_error}. The old settings file is now {}",
-                                    kept.display()
-                                ),
-                            }
-                        }
+                Err(error) => {
+                    return Err(AppError::StorageError {
+                        code: StorageErrorCode::IoError,
+                        message: format!(
+                            "The settings were not saved, because the old settings file could \
+                             not be kept under another name: {} ({error})",
+                            path.display()
+                        ),
                     });
                 }
+            }
+            if let Err(save_error) = save(self, path) {
+                return Err(match retry_while_busy(|| std::fs::rename(&kept, path)) {
+                    Ok(()) => save_error,
+                    Err(error) => {
+                        tracing::error!(%error, "could not put the settings file back");
+                        AppError::StorageError {
+                            code: StorageErrorCode::IoError,
+                            message: format!(
+                                "{save_error}. The old settings file is now {}",
+                                kept.display()
+                            ),
+                        }
+                    }
+                });
             }
         }
         tracing::warn!(kept = %kept.display(), "kept the old settings file");
@@ -1556,6 +1586,76 @@ mod tests {
         assert_eq!(std::fs::read(kept[0].join("inside")).unwrap(), b"old");
         assert_eq!(AppSettings::load_from(&path).0.language, "nl");
         assert_eq!(file_names(dir.path()).len(), 2);
+    }
+
+    /// Until the result is dropped, the file at `path` cannot be read, and so
+    /// not copied, but it can be replaced and given a second name.
+    #[cfg(windows)]
+    fn prevent_reading(path: &Path) -> File {
+        const SHARE_DELETE: u32 = 0x4;
+        hold_sharing(path, SHARE_DELETE)
+    }
+
+    #[cfg(unix)]
+    fn prevent_reading(path: &Path) -> impl Drop {
+        use std::os::unix::fs::PermissionsExt;
+        // Holds the file itself, whatever it is called by the end.
+        struct Unreadable(File);
+        impl Drop for Unreadable {
+            fn drop(&mut self) {
+                self.0
+                    .set_permissions(PermissionsExt::from_mode(0o644))
+                    .unwrap();
+            }
+        }
+        let file = File::open(path).unwrap();
+        file.set_permissions(PermissionsExt::from_mode(0o000))
+            .unwrap();
+        Unreadable(file)
+    }
+
+    /// A crash at any moment must leave a settings file, also when the old one
+    /// cannot be copied.
+    #[test]
+    fn old_file_that_cannot_be_copied_stays_in_place_until_it_is_replaced() {
+        let (dir, path) = settings_file(b"the old settings");
+        let prevented = prevent_reading(&path);
+
+        customised()
+            .save_with(&path, &unread(), |settings, path| {
+                assert!(path.exists(), "no settings file during the save");
+                assert_eq!(kept_unread(path.parent().unwrap()).len(), 1);
+                settings.save_to(path)
+            })
+            .unwrap();
+        drop(prevented);
+
+        let kept = kept_unread(dir.path());
+        assert_eq!(kept.len(), 1, "{:?}", file_names(dir.path()));
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), b"the old settings");
+        assert_eq!(AppSettings::load_from(&path).0.language, "nl");
+        assert_eq!(file_names(dir.path()).len(), 2);
+    }
+
+    #[test]
+    fn failed_save_over_a_file_that_cannot_be_copied_leaves_only_that_file() {
+        let (dir, path) = settings_file(b"the old settings");
+        let unread = unread();
+        let prevented = prevent_reading(&path);
+
+        for _ in 0..2 {
+            let error = customised()
+                .save_with(&path, &unread, |settings, path| {
+                    assert!(path.exists(), "no settings file during the save");
+                    disk_full(settings, path)
+                })
+                .unwrap_err();
+            assert!(error.to_string().contains("disk full"), "{error}");
+            assert_eq!(file_names(dir.path()), ["settings.json"]);
+        }
+        drop(prevented);
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"the old settings");
     }
 
     #[test]
