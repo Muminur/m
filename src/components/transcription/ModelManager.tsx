@@ -56,19 +56,23 @@ export function ModelManager() {
             <span className="text-sm">{t("models.loading")}</span>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {models.map((model) => (
-              <MemoModelCard
-                key={model.id}
-                model={model}
-                progress={downloadProgress[model.id]}
-                onDownload={handleDownload}
-                onCancel={handleCancel}
-                onDelete={handleDelete}
-                onSetDefault={handleSetDefault}
-                unavailableId={reason ? reasonId : undefined}
-              />
-            ))}
+          // The columns follow the width of this pane, not of the window: beside
+          // the sidebar and the library it is narrow in a small window.
+          <div className="@container">
+            <div className="grid grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3 gap-3">
+              {models.map((model) => (
+                <MemoModelCard
+                  key={model.id}
+                  model={model}
+                  progress={downloadProgress[model.id]}
+                  onDownload={handleDownload}
+                  onCancel={handleCancel}
+                  onDelete={handleDelete}
+                  onSetDefault={handleSetDefault}
+                  unavailableId={reason ? reasonId : undefined}
+                />
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -115,10 +119,13 @@ function ModelCard({
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          {/* In a narrow card the size moves down; the name is not cut for it. */}
+          <div className="flex flex-wrap items-center gap-x-1.5">
             <span className="text-sm font-medium truncate">{model.displayName}</span>
-            <span className="text-xs text-muted-foreground">·</span>
-            <span className="text-xs text-muted-foreground flex-none">{model.fileSizeMb} MB</span>
+            <span className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground">
+              <span>·</span>
+              <span>{model.fileSizeMb} MB</span>
+            </span>
           </div>
           {model.supportsEnOnly && (
             <span className="inline-block mt-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent text-muted-foreground">

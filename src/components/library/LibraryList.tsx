@@ -270,7 +270,7 @@ function TranscriptRow({
           {transcript.durationMs != null && (
             <>
               <Clock size={11} />
-              <span>{formatDuration(transcript.durationMs, t)}</span>
+              <span className="whitespace-nowrap">{formatDuration(transcript.durationMs, t)}</span>
               <span>·</span>
             </>
           )}

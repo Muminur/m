@@ -196,8 +196,8 @@ export function WatchFolderSettings() {
 
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold">{t("watch_folders.title")}</h3>
           <p className="text-xs text-muted-foreground">{t("watch_folders.description")}</p>
         </div>
@@ -205,7 +205,8 @@ export function WatchFolderSettings() {
           onClick={addFolder}
           disabled={!!unavailable}
           aria-describedby={unavailable ? noticeId : undefined}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-md hover:opacity-90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          // The description beside it wraps; a button's label should not.
+          className="flex flex-none items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-md hover:opacity-90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Plus size={14} />
           {t("watch_folders.add")}
