@@ -128,7 +128,9 @@ export function DualSubtitles({ transcriptId, segments, currentTimeMs }: DualSub
         <select
           value={targetLang}
           onChange={(e) => setTargetLang(e.target.value)}
-          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+          disabled={!!unavailable}
+          aria-describedby={unavailable ? noticeId : undefined}
+          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm disabled:opacity-50"
         >
           {TRANSLATION_LANGUAGES.map((lang) => (
             <option key={lang.value} value={lang.value}>

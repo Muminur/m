@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { Link } from "react-router-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { useModelStore } from "@/stores/modelStore";
 import { useUnavailableReason } from "@/hooks/useUnavailableReason";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
 
 /**
  * Lets the user pick which downloaded model should be used by default for
@@ -12,8 +13,15 @@ import { useUnavailableReason } from "@/hooks/useUnavailableReason";
  * existing modelStore.setDefaultModel action, which calls the backend
  * set_default_model command and persists the choice in the DB.
  */
-export function DefaultModelSettings() {
+export function DefaultModelSettings({
+  noticeId,
+}: {
+  /** For the page to point its other transcription choices at the same notice. */
+  noticeId?: string;
+}) {
   const { t } = useTranslation();
+  const ownId = useId();
+  const reasonId = noticeId ?? ownId;
   const { models, loadModels } = useModelStore();
   const unavailable = useUnavailableReason("transcription");
 
@@ -30,15 +38,18 @@ export function DefaultModelSettings() {
     <div className="space-y-3">
       <div>
         <h3 className="text-sm font-medium">{t("default_model.title")}</h3>
-        <p className="text-xs text-muted-foreground mt-0.5">{t("default_model.description")}</p>
+        {!unavailable && (
+          <p className="text-xs text-muted-foreground mt-0.5">{t("default_model.description")}</p>
+        )}
       </div>
 
+      {/* Where nothing can be transcribed there is no model to ask for. */}
+      {unavailable && <PlatformNotice id={reasonId} reason={unavailable} />}
+
       {downloaded.length === 0 ? (
-        <div className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
-          <p>{t("default_model.none")}</p>
-          {unavailable ? (
-            <p className="mt-2">{unavailable}</p>
-          ) : (
+        !unavailable && (
+          <div className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
+            <p>{t("default_model.none")}</p>
             <p className="mt-2">
               <Trans
                 i18nKey="default_model.hint"
@@ -48,8 +59,8 @@ export function DefaultModelSettings() {
                 }}
               />
             </p>
-          )}
-        </div>
+          </div>
+        )
       ) : (
         <div className="space-y-2">
           {downloaded.map((m) => {
@@ -58,9 +69,11 @@ export function DefaultModelSettings() {
               <label
                 key={m.id}
                 className={`flex items-start gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
-                  isCurrent
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:border-primary/50 hover:bg-accent/50"
+                  unavailable
+                    ? "opacity-50 cursor-not-allowed border-border"
+                    : isCurrent
+                      ? "border-primary bg-primary/5"
+                      : "border-border hover:border-primary/50 hover:bg-accent/50"
                 }`}
               >
                 <input
@@ -68,6 +81,8 @@ export function DefaultModelSettings() {
                   name="default_model"
                   value={m.id}
                   checked={isCurrent}
+                  disabled={!!unavailable}
+                  aria-describedby={unavailable ? reasonId : undefined}
                   onChange={() => useModelStore.getState().setDefaultModel(m.id)}
                   className="mt-0.5 flex-none"
                 />

@@ -122,14 +122,17 @@ export function NotionTab({
           value={notionDbId}
           onChange={(e) => setNotionDbId(e.target.value)}
           placeholder={t("integrations.database_id_example")}
-          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+          disabled={!!secretsRuledOutBy}
+          aria-describedby={secretsRuledOutBy}
+          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
         />
       </div>
       <div className="space-y-1.5">
         <label className="text-sm font-medium">{t("integrations.step_test")}</label>
         <button
           onClick={handleTestNotion}
-          disabled={isLoading || !notionDbId.trim()}
+          disabled={isLoading || !notionDbId.trim() || !!secretsRuledOutBy}
+          aria-describedby={secretsRuledOutBy}
           className="flex w-full items-center justify-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
           {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}

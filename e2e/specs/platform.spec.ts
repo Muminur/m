@@ -111,6 +111,7 @@ test("the transcript page offers neither transcription nor translation", async (
     main(page).getByRole("button", { name: "Translate", exact: true }),
     NO_TRANSLATION
   );
+  await expectRuledOut(main(page).getByRole("combobox"), NO_TRANSLATION);
 });
 
 test("recording works, and the audio is kept without a transcription", async ({ page, tauri }) => {
@@ -186,13 +187,29 @@ test("Settings disables keys, translation and watch folders, and still saves", a
   page,
   tauri,
 }) => {
+  const noWatching = "Watch folders cannot transcribe on Windows in this version.";
+  tauri.data.settings.watch_folders = [
+    { path: "C:/Users/test/Inbox", enabled: true, model_id: null, language: null },
+  ];
   await page.goto("/settings");
 
   await expect(main(page).getByRole("status")).toHaveText([
+    NO_TRANSCRIPTION,
     NO_KEYS,
     NO_TRANSLATION,
-    "Watch folders cannot transcribe on Windows in this version.",
+    noWatching,
   ]);
+  // One notice about transcription, for the default model and the acceleration.
+  for (const name of [/^Auto Use/, /^CPU Only/]) {
+    await expectRuledOut(main(page).getByRole("radio", { name }), NO_TRANSCRIPTION);
+  }
+  await expect(main(page).getByText("No models downloaded yet.")).toHaveCount(0);
+  for (const name of ["Language for C:/Users/test/Inbox", "Model for C:/Users/test/Inbox"]) {
+    await expectRuledOut(main(page).getByRole("combobox", { name }), noWatching);
+  }
+  // What is being watched can still be switched off or taken away.
+  await expect(main(page).getByRole("button", { name: "Disable" })).toBeEnabled();
+  await expect(main(page).getByRole("button", { name: "Remove" })).toBeEnabled();
   const keys = main(page).locator('input[type="password"]');
   await expect(keys).toHaveCount(5);
   for (const key of await keys.all()) await expectRuledOut(key, NO_KEYS);
@@ -204,11 +221,7 @@ test("Settings disables keys, translation and watch folders, and still saves", a
     main(page).getByRole("checkbox", { name: "Auto-translate after transcription" }),
     NO_TRANSLATION
   );
-  await expectRuledOut(
-    main(page).getByRole("button", { name: "Add Folder" }),
-    "Watch folders cannot transcribe on Windows in this version."
-  );
-  await expect(main(page).getByText(NO_TRANSCRIPTION)).toBeVisible();
+  await expectRuledOut(main(page).getByRole("button", { name: "Add Folder" }), noWatching);
   await expect(main(page).getByRole("link", { name: /Open Models/ })).toHaveCount(0);
 
   const policy = main(page).getByRole("combobox", { name: "Network Policy" });
@@ -216,6 +229,7 @@ test("Settings disables keys, translation and watch folders, and still saves", a
   await expect(page.getByText("Network policy updated for new requests")).toBeVisible();
   expect(tauri.callsTo("update_settings")).toEqual([{ updates: { network_policy: "offline" } }]);
   expect(tauri.callsTo("set_api_key")).toEqual([]);
+  expect(tauri.callsTo("check_api_key_set")).toEqual([]);
 });
 
 test("Integrations invites no key and disables every secret", async ({ page }) => {
@@ -233,7 +247,10 @@ test("Integrations invites no key and disables every secret", async ({ page }) =
   ] as const) {
     await dialog.getByRole("button", { name: tab, exact: true }).click();
     await expect(dialog.getByRole("status")).toHaveText(NO_KEYS);
-    await expectRuledOut(dialog.locator('input[type="password"]'), NO_KEYS);
+    // Every field and every action, the database ID and the address included.
+    for (const field of await dialog.locator("input, select").all()) {
+      await expectRuledOut(field, NO_KEYS);
+    }
     for (const action of actions) {
       await expectRuledOut(dialog.getByRole("button", { name: action }), NO_KEYS);
     }

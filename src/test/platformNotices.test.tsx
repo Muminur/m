@@ -16,6 +16,8 @@ import { DefaultModelSettings } from "@/components/settings/DefaultModelSettings
 import { WatchFolderSettings } from "@/components/settings/WatchFolderSettings";
 import { LibraryList } from "@/components/library/LibraryList";
 import { FloatingRecorder } from "@/components/recording/FloatingRecorder";
+import { IntegrationWizard } from "@/components/integrations/IntegrationWizard";
+import { SettingsPage } from "@/pages/SettingsPage";
 import { useLibraryStore } from "@/stores/libraryStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTranslationModelStore } from "@/stores/translationModelStore";
@@ -386,9 +388,16 @@ describe("without the translation engine", () => {
     await show(<DualSubtitles transcriptId="t1" segments={[segment]} />);
 
     expect(screen.getByRole("status")).toHaveTextContent(NO_TRANSLATION);
-    const translate = screen.getByRole("button", { name: "Translate" });
-    expect(translate).toBeDisabled();
-    expect(translate).toHaveAccessibleDescription(NO_TRANSLATION);
+    for (const control of [
+      screen.getByRole("button", { name: "Translate" }),
+      screen.getByRole("combobox"),
+    ]) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(NO_TRANSLATION);
+    }
+
+    act(macos);
+    expect(screen.getByRole("combobox")).toBeEnabled();
   });
 });
 
@@ -436,6 +445,87 @@ describe("without secure storage", () => {
     expect(dialog.queryByText(/system keychain/)).not.toBeInTheDocument();
   });
 
+  const setup = () => within(screen.getByRole("dialog"));
+
+  it.each([
+    [
+      "Notion",
+      () => [
+        screen.getByPlaceholderText("e.g. 8a2b3c4d5e6f..."),
+        setup().getByRole("button", { name: /Test Connection/ }),
+      ],
+    ],
+    [
+      "Webhook",
+      () => [
+        screen.getByPlaceholderText("https://example.com/webhook"),
+        setup().getByRole("button", { name: /Test Webhook/ }),
+      ],
+    ],
+    ["DeepL", () => [setup().getByRole("combobox")]],
+  ])("disables what only a saved %s key would use", async (tab, controls) => {
+    await show(<IntegrationsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Integration Setup" }));
+    fireEvent.click(screen.getByRole("button", { name: tab }));
+
+    for (const control of controls()) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(NO_KEYS);
+    }
+
+    act(macos);
+    expect(controls()[0]).toBeEnabled();
+  });
+
+  // A webhook needs no secret: without secure storage it is sent unsigned.
+  it("leaves the webhook address usable when there is a transcript to send", async () => {
+    await show(<IntegrationWizard isOpen transcriptId="t1" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Webhook" }));
+
+    const address = screen.getByPlaceholderText("https://example.com/webhook");
+    expect(address).toBeEnabled();
+    fireEvent.change(address, { target: { value: "https://example.com/hook" } });
+    expect(screen.getByRole("button", { name: "Fire Webhook" })).toBeEnabled();
+    expect(screen.getByPlaceholderText("Optional signing secret")).toBeDisabled();
+  });
+
+  const keyChecks = () =>
+    mocks.invoke.mock.calls.filter(([command]) => command === "check_api_key_set");
+
+  it("does not ask which keys are set, since every check would fail", async () => {
+    await show(<ApiKeySettings />);
+
+    expect(keyChecks()).toEqual([]);
+    expect(screen.queryByText("Configured")).not.toBeInTheDocument();
+  });
+
+  it("does not ask either when the platform answer is still on its way", async () => {
+    usePlatformStore.setState(initialPlatform, true);
+    mocks.invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === "get_platform_support"
+          ? { os: "windows", transcription: false, translation: false, secureStorage: false }
+          : true
+      )
+    );
+
+    await show(<ApiKeySettings />);
+
+    expect(keyChecks()).toEqual([]);
+    expect(screen.queryByText("Configured")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(NO_KEYS);
+  });
+
+  it("still asks about each key where keys can be saved", async () => {
+    macos();
+    mocks.invoke.mockImplementation(() => Promise.resolve(true));
+
+    await show(<ApiKeySettings />);
+
+    expect(keyChecks()).toHaveLength(5);
+    expect(screen.getAllByText("Configured")).toHaveLength(5);
+  });
+
   it("shows no such notice for Obsidian, which saves no secret", async () => {
     await show(<IntegrationsPage />);
     fireEvent.click(screen.getByRole("button", { name: "Open Integration Setup" }));
@@ -459,6 +549,7 @@ describe("what else offers transcription", () => {
     mocks.invoke.mockImplementation((command: string) => {
       if (command === "list_batch_jobs") return Promise.resolve([]);
       if (command === "list_watch_folders") return Promise.resolve([]);
+      if (command === "list_translation_models") return Promise.resolve([]);
       if (command === "list_models") return Promise.resolve([]);
       if (command === "list_transcripts") return Promise.resolve({ items: [], total: 0 });
       return Promise.resolve();
@@ -481,6 +572,67 @@ describe("what else offers transcription", () => {
     const add = screen.getByRole("button", { name: "Add Folder" });
     expect(add).toBeDisabled();
     expect(add).toHaveAccessibleDescription(reasonText);
+  });
+
+  it("lets a watched folder be paused or removed, but configures none", async () => {
+    useSettingsStore.setState({
+      settings: {
+        watchFolders: [
+          { path: "/inbox", enabled: true },
+          { path: "/paused", enabled: false },
+        ],
+      } as never,
+    });
+    await show(<WatchFolderSettings />);
+
+    const reasonText = "Watch folders cannot transcribe on Windows in this version.";
+    for (const control of [
+      screen.getByRole("combobox", { name: "Language for /inbox" }),
+      screen.getByRole("combobox", { name: "Model for /inbox" }),
+      // Switching one on is adding it again, which Add Folder cannot do either.
+      screen.getByRole("button", { name: "Enable" }),
+    ]) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(reasonText);
+    }
+    expect(screen.getByRole("button", { name: "Disable" })).toBeEnabled();
+    for (const remove of screen.getAllByRole("button", { name: "Remove" })) {
+      expect(remove).toBeEnabled();
+    }
+
+    act(macos);
+    expect(screen.getByRole("combobox", { name: "Model for /inbox" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Enable" })).toBeEnabled();
+  });
+
+  it("offers no acceleration choice and asks for no model on the Settings page", async () => {
+    await show(<SettingsPage />);
+
+    for (const name of [/^Auto/, /^CPU Only/]) {
+      const choice = screen.getByRole("radio", { name });
+      expect(choice).toBeDisabled();
+      expect(choice).toHaveAccessibleDescription(NO_TRANSCRIPTION);
+    }
+    // One notice says why, for both.
+    expect(screen.getAllByText(NO_TRANSCRIPTION)).toHaveLength(1);
+    expect(screen.queryByText("No models downloaded yet.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Used automatically/)).not.toBeInTheDocument();
+
+    act(macos);
+    expect(screen.getByRole("radio", { name: /^CPU Only/ })).toBeEnabled();
+    expect(screen.getByText("No models downloaded yet.")).toBeInTheDocument();
+  });
+
+  it("lets no model that is already there be chosen as the default", async () => {
+    useModelStore.setState({
+      models: [model("base", { isDownloaded: true, isDefault: true })],
+    });
+    await show(<DefaultModelSettings />);
+
+    const choice = screen.getByRole("radio", { name: /Model base/ });
+    expect(choice).toBeDisabled();
+    expect(choice).toHaveAccessibleDescription(NO_TRANSCRIPTION);
+    expect(screen.queryByText(/Used automatically/)).not.toBeInTheDocument();
   });
 
   it.each([

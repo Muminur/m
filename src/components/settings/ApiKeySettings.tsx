@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { formatError } from "@/lib/formatError";
 import { PlatformNotice } from "@/components/common/PlatformNotice";
 import { useUnavailableReason } from "@/hooks/useUnavailableReason";
+import { usePlatformStore } from "@/stores/platformStore";
 
 interface ProviderKeyConfig {
   service: string;
@@ -33,6 +34,10 @@ export function ApiKeySettings() {
   const ruledOutBy = unavailable ? noticeId : undefined;
 
   const checkKeyStatus = useCallback(async () => {
+    // Without secure storage no key can be set, and every check would fail.
+    await usePlatformStore.getState().load();
+    if (!usePlatformStore.getState().secureStorage) return;
+
     const status: Record<string, boolean> = {};
     for (const provider of PROVIDERS) {
       try {

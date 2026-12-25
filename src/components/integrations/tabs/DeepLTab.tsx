@@ -112,7 +112,9 @@ export function DeepLTab({
         <select
           value={deeplLang}
           onChange={(e) => setDeeplLang(e.target.value)}
-          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+          disabled={!!secretsRuledOutBy}
+          aria-describedby={secretsRuledOutBy}
+          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
         >
           {DEEPL_LANGUAGES.map((lang) => (
             <option key={lang.value} value={lang.value}>

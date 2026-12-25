@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "@/stores/settingsStore";
 import type { AccelerationBackend } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
 interface Option {
   value: AccelerationBackend;
@@ -13,8 +14,14 @@ interface Option {
   disabledReason?: string;
 }
 
-export function AccelerationSettings() {
+export function AccelerationSettings({
+  ruledOutBy,
+}: {
+  /** The notice that says nothing can be transcribed, where the page has one. */
+  ruledOutBy?: string;
+}) {
   const { t } = useTranslation();
+  const unavailable = useUnavailableReason("transcription");
   const { settings, updateSettings } = useSettingsStore();
   const current = settings?.accelerationBackend ?? "auto";
   const [metalAvailable, setMetalAvailable] = useState<boolean | null>(null);
@@ -61,41 +68,48 @@ export function AccelerationSettings() {
       </div>
 
       <div className="space-y-2">
-        {options.map((opt) => (
-          <label
-            key={opt.value}
-            className={`flex items-start gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
-              opt.disabled
-                ? "opacity-50 cursor-not-allowed border-border"
-                : current === opt.value
-                  ? "border-primary bg-primary/5"
-                  : "border-border hover:border-primary/50 hover:bg-accent/50"
-            }`}
-          >
-            <input
-              type="radio"
-              name="acceleration_backend"
-              value={opt.value}
-              checked={current === opt.value}
-              disabled={opt.disabled}
-              onChange={() => {
-                void updateSettings({ accelerationBackend: opt.value }).catch((error) => {
-                  console.error("Failed to update acceleration backend:", formatError(error));
-                });
-              }}
-              className="mt-0.5 flex-none"
-            />
-            <div className="min-w-0">
-              <span className="text-sm font-medium">{opt.label}</span>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {opt.disabled ? opt.disabledReason : opt.description}
-              </p>
-            </div>
-          </label>
-        ))}
+        {options.map((opt) => {
+          // A choice with a reason of its own keeps it; the others work unless
+          // nothing can be transcribed here at all.
+          const ruledOut = !!unavailable && !opt.disabled;
+          const disabled = opt.disabled || ruledOut;
+          return (
+            <label
+              key={opt.value}
+              className={`flex items-start gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
+                disabled
+                  ? "opacity-50 cursor-not-allowed border-border"
+                  : current === opt.value
+                    ? "border-primary bg-primary/5"
+                    : "border-border hover:border-primary/50 hover:bg-accent/50"
+              }`}
+            >
+              <input
+                type="radio"
+                name="acceleration_backend"
+                value={opt.value}
+                checked={current === opt.value}
+                disabled={disabled}
+                aria-describedby={ruledOut ? ruledOutBy : undefined}
+                onChange={() => {
+                  void updateSettings({ accelerationBackend: opt.value }).catch((error) => {
+                    console.error("Failed to update acceleration backend:", formatError(error));
+                  });
+                }}
+                className="mt-0.5 flex-none"
+              />
+              <div className="min-w-0">
+                <span className="text-sm font-medium">{opt.label}</span>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {opt.disabled ? opt.disabledReason : opt.description}
+                </p>
+              </div>
+            </label>
+          );
+        })}
       </div>
 
-      {current === "metal" && metalAvailable === false && (
+      {!unavailable && current === "metal" && metalAvailable === false && (
         <p className="text-xs text-amber-700 dark:text-amber-400">
           {t("acceleration.metal_fallback")}
         </p>

@@ -45,6 +45,7 @@ export function WatchFolderSettings() {
   const { t } = useTranslation();
   const unavailable = useUnavailableReason("watchFolders");
   const noticeId = useId();
+  const ruledOutBy = unavailable ? noticeId : undefined;
   const { settings, updateSettings } = useSettingsStore();
   const { models, loadModels } = useModelStore();
   const watchFolders = useMemo(() => settings?.watchFolders ?? [], [settings?.watchFolders]);
@@ -204,7 +205,7 @@ export function WatchFolderSettings() {
         <button
           onClick={addFolder}
           disabled={!!unavailable}
-          aria-describedby={unavailable ? noticeId : undefined}
+          aria-describedby={ruledOutBy}
           // The description beside it wraps; a button's label should not.
           className="flex flex-none items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-md hover:opacity-90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
@@ -243,7 +244,10 @@ export function WatchFolderSettings() {
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     onClick={() => setFolderEnabled(folder.path, !folder.enabled)}
-                    className="p-1.5 rounded hover:bg-accent transition-colors"
+                    // Switching one on is adding it again; it can still be switched off.
+                    disabled={!!unavailable && !folder.enabled}
+                    aria-describedby={folder.enabled ? undefined : ruledOutBy}
+                    className="p-1.5 rounded hover:bg-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     title={folder.enabled ? t("watch_folders.disable") : t("watch_folders.enable")}
                   >
                     {folder.enabled ? <Eye size={14} /> : <EyeOff size={14} />}
@@ -280,7 +284,9 @@ export function WatchFolderSettings() {
                           "watch_folders.language_save_failed"
                         )
                       }
-                      className="w-full px-2 py-1 text-xs text-foreground border border-border rounded bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                      disabled={!!unavailable}
+                      aria-describedby={ruledOutBy}
+                      className="w-full px-2 py-1 text-xs text-foreground border border-border rounded bg-background focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
                     >
                       {folder.language &&
                         !TRANSCRIPTION_LANGUAGES.some(
@@ -309,7 +315,9 @@ export function WatchFolderSettings() {
                           "watch_folders.model_save_failed"
                         )
                       }
-                      className="w-full px-2 py-1 text-xs text-foreground border border-border rounded bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                      disabled={!!unavailable}
+                      aria-describedby={ruledOutBy}
+                      className="w-full px-2 py-1 text-xs text-foreground border border-border rounded bg-background focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
                     >
                       <option value="">{t("watch_folders.default_model")}</option>
                       {folder.modelId &&
