@@ -1,6 +1,7 @@
 // The shared `test`: every page gets a Tauri IPC stand-in before any app code
 // runs. Commands are answered in Node by the fake backend; events are delivered
-// in the page. A command nothing answers is rejected AND fails the test.
+// in the page, and those the app emits also to the other pages of the browser
+// context. A command nothing answers is rejected AND fails the test.
 import { test as base, expect, type Page } from "@playwright/test";
 import { fakeBackend, TauriError, type Args, type Handler } from "./backend";
 import { freshInstall, type BackendData } from "./data";
@@ -11,10 +12,17 @@ export * from "./data";
 
 type Reply = { ok: true; value: unknown } | { ok: false; error: unknown };
 
+/** An event the app emitted. */
+interface Emitted {
+  event: string;
+  payload: unknown;
+}
+
 interface ShimWindow extends Window {
   __wdInvoke(cmd: string, args: Args): Promise<Reply>;
   __wdListenerCount(event: string): number;
   __wdEmit(event: string, payload: unknown): void;
+  __wdEmitted: Emitted[];
   __TAURI_INTERNALS__: unknown;
   __TAURI_EVENT_PLUGIN_INTERNALS__: unknown;
 }
@@ -35,6 +43,11 @@ function installShim() {
     return ids;
   };
 
+  // The other pages of the context stand in for the app's other windows.
+  const windows = new BroadcastChannel("wd-tauri-events");
+  windows.onmessage = ({ data }) => shim.__wdEmit(data.event, data.payload);
+  shim.__wdEmitted = [];
+
   const invoke = async (cmd: string, args: Args = {}) => {
     // The event plugin lives in the page. `listen` resolves to the id that
     // `unlisten` passes back, so the callback id serves as both.
@@ -43,6 +56,14 @@ function installShim() {
       return args.handler;
     }
     if (cmd === "plugin:event|unlisten") return null;
+    // Every window hears an emitted event, the one that sent it included.
+    if (cmd === "plugin:event|emit") {
+      const message = JSON.parse(JSON.stringify({ event: args.event, payload: args.payload }));
+      shim.__wdEmitted.push(message);
+      windows.postMessage(message);
+      setTimeout(() => shim.__wdEmit(message.event, message.payload));
+      return null;
+    }
     // As over the real IPC, arguments travel as JSON.
     const reply = await shim.__wdInvoke(cmd, JSON.parse(JSON.stringify(args)));
     if (reply.ok) return reply.value;
@@ -147,6 +168,11 @@ export class TauriStub {
   /** The arguments of each call to `cmd` so far. */
   callsTo(cmd: string): Args[] {
     return this.calls.filter((call) => call.cmd === cmd).map((call) => call.args);
+  }
+
+  /** The events the app in this page has emitted, in order. */
+  emitted(): Promise<Emitted[]> {
+    return this.page.evaluate(() => (window as unknown as ShimWindow).__wdEmitted);
   }
 
   /** Deliver a backend event, once the app is listening for it. */

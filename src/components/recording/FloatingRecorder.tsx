@@ -48,7 +48,7 @@ function normalizeLevel(db: number | undefined): number {
  * window): record/stop button + live level meter + elapsed timer.
  */
 export function FloatingRecorder() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [status, setStatus] = useState<BackendStatus>("idle");
   const [durationMs, setDurationMs] = useState(0);
   const [level, setLevel] = useState(0); // normalized 0..1
@@ -66,16 +66,6 @@ export function FloatingRecorder() {
   useEffect(() => {
     void usePlatformStore.getState().load();
   }, []);
-
-  // It also has its own translator, and it is opened with the app, before the
-  // user picks a language in the main window. That choice is saved in storage.
-  useEffect(() => {
-    const follow = (event: StorageEvent) => {
-      if (event.key === "i18nextLng" && event.newValue) void i18n.changeLanguage(event.newValue);
-    };
-    window.addEventListener("storage", follow);
-    return () => window.removeEventListener("storage", follow);
-  }, [i18n]);
 
   // Diagnostic beacon: confirm the float webview actually mounted and rendered
   // the FloatingRecorder view (not the main app) via a backend log line.

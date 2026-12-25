@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSettings, WhisperModel } from "../types";
 import i18n from "@/i18n";
 
-const invokeMock = vi.fn();
-const listenMock = vi.fn();
+// Hoisted: importing the translator above already loads the mocked modules.
+const { invokeMock, listenMock } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  listenMock: vi.fn(),
+}));
 const toastInfo = vi.fn();
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
