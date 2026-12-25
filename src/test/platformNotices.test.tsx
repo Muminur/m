@@ -192,6 +192,57 @@ describe("without the speech engine", () => {
     expect(start).toHaveAccessibleDescription(NO_TRANSCRIPTION);
   });
 
+  const sent = () => mocks.invoke.mock.calls.map(([command]) => command as string);
+  const youtubeControls = () => [
+    screen.getByPlaceholderText(/youtube\.com/),
+    screen.getByRole("button", { name: "Import" }),
+  ];
+
+  it("offers no YouTube import, whose audio could not be found or used", async () => {
+    await show(<DropZone />, "/transcribe");
+
+    for (const control of youtubeControls()) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(NO_TRANSCRIPTION);
+    }
+    // One notice says why, for everything on the page.
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+
+    act(macos);
+    expect(youtubeControls()[0]).toBeEnabled();
+  });
+
+  it("sends no import for a link typed before the answer arrived", async () => {
+    macos();
+    await show(<DropZone />, "/transcribe");
+    const [link, start] = youtubeControls();
+    fireEvent.change(link, { target: { value: "https://youtube.com/watch?v=1" } });
+
+    act(windows);
+    // React still delivers a key to a disabled field.
+    await act(async () => void fireEvent.keyDown(link, { key: "Enter" }));
+    await act(async () => void fireEvent.click(start));
+
+    expect(sent()).not.toContain("import_youtube");
+  });
+
+  it("gives no advice about yt-dlp, which installing would not help", async () => {
+    mocks.invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === "check_youtube_import_status"
+          ? { available: false, ytDlp: { status: "notFound" }, ffmpegAvailable: false }
+          : command === "list_models"
+            ? []
+            : undefined
+      )
+    );
+
+    await show(<DropZone />, "/transcribe");
+
+    expect(sent()).toContain("check_youtube_import_status");
+    expect(screen.queryByText(/yt-dlp/)).not.toBeInTheDocument();
+  });
+
   it("does not call a YouTube download ready to transcribe", async () => {
     const dispose = await initTranscriptionJobBridge();
     mocks.invoke.mockImplementation((command: string) =>
@@ -241,8 +292,8 @@ describe("the YouTube import help", () => {
     await show(<DropZone />, "/transcribe");
   }
 
+  // On a build that can use the import: without the engine there is no help.
   it.each(["windows", "linux"] as const)("names no installer command on %s", async (os) => {
-    windows();
     usePlatformStore.setState({ os });
 
     await helpFor(missing);
@@ -256,7 +307,7 @@ describe("the YouTube import help", () => {
   });
 
   it("says that both tools must be on the PATH when yt-dlp is outdated", async () => {
-    windows();
+    usePlatformStore.setState({ os: "windows" });
 
     await helpFor(outdated);
 
@@ -277,7 +328,7 @@ describe("the YouTube import help", () => {
 
   it("is written in the chosen language", async () => {
     await i18n.changeLanguage("de");
-    windows();
+    usePlatformStore.setState({ os: "windows" });
 
     await helpFor(missing);
 

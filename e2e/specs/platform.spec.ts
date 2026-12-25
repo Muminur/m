@@ -55,14 +55,28 @@ test("Transcribe says why, takes no file and invites no download", async ({ page
     NO_TRANSCRIPTION
   );
 
-  // The YouTube help names no installer command this system may not have.
-  await expect(
-    main(page).getByText(
-      "YouTube import requires yt-dlp and ffmpeg. Install the missing tools and make them available on PATH.",
-      { exact: true }
-    )
-  ).toBeVisible();
-  await expect(main(page).getByText(/brew/)).toHaveCount(0);
+  // The tools are missing here, and installing them would not help.
+  await expect(main(page).getByPlaceholder(/youtube\.com/)).toBeDisabled();
+  await expect(main(page).getByText(/yt-dlp|brew/)).toHaveCount(0);
+});
+
+test("Transcribe offers no YouTube import, although the tools are there", async ({
+  page,
+  tauri,
+}) => {
+  tauri.on("check_youtube_import_status", () => ({
+    available: true,
+    ytDlp: { status: "available" },
+    ffmpegAvailable: true,
+  }));
+  await page.goto("/transcribe");
+
+  await expect(main(page).getByRole("status")).toHaveText(NO_TRANSCRIPTION);
+  await expectRuledOut(main(page).getByPlaceholder(/youtube\.com/), NO_TRANSCRIPTION);
+  const start = main(page).getByRole("button", { name: "Import" });
+  await expectRuledOut(start, NO_TRANSCRIPTION);
+  await start.click({ force: true });
+  expect(tauri.callsTo("import_youtube")).toEqual([]);
 });
 
 test("a fresh install is not invited to download a model", async ({ page }) => {

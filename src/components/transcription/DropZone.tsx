@@ -255,6 +255,8 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   }
 
   async function handleYoutubeImport() {
+    // Without the engine the downloaded audio could be neither found nor used.
+    if (unavailable) return;
     const trimmed = youtubeUrl.trim();
     if (!trimmed || youtubeStatus?.available !== true) return;
     // The store selects the downloaded audio, even if this page has closed.
@@ -266,12 +268,10 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
 
   const downloadedModels = useMemo(() => models.filter((m) => m.isDownloaded), [models]);
   const noModels = downloadedModels.length === 0;
-  const youtubeUnavailableMessage = youtubeDependencyMessage(
-    t,
-    os,
-    youtubeStatus,
-    youtubeStatusError
-  );
+  // Installing tools would not help where the import is ruled out.
+  const youtubeUnavailableMessage = unavailable
+    ? null
+    : youtubeDependencyMessage(t, os, youtubeStatus, youtubeStatusError);
   const isImportingYt = youtubeImport?.status === "importing";
   const ytError = youtubeImport?.status === "error" ? youtubeImport.error : null;
   const isTranscribing = isFileJobActive(fileJob);
@@ -360,12 +360,19 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               onChange={(e) => setYoutubeUrl(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleYoutubeImport()}
               placeholder="https://youtube.com/watch?v=..."
-              disabled={isImportingYt || youtubeStatus?.available !== true}
+              disabled={!!unavailable || isImportingYt || youtubeStatus?.available !== true}
+              aria-describedby={ruledOutBy}
               className="flex-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
             />
             <button
               type="button"
-              disabled={!youtubeUrl.trim() || isImportingYt || youtubeStatus?.available !== true}
+              disabled={
+                !!unavailable ||
+                !youtubeUrl.trim() ||
+                isImportingYt ||
+                youtubeStatus?.available !== true
+              }
+              aria-describedby={ruledOutBy}
               onClick={handleYoutubeImport}
               className="rounded-md px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-1.5"
             >
