@@ -74,7 +74,6 @@ export function fakeBackend(data: BackendData): Record<string, Handler> {
     // The native dialogs: the user cancels, unless a spec says otherwise.
     "plugin:dialog|open": () => null,
     "plugin:dialog|save": () => null,
-    "plugin:dialog|confirm": () => false,
 
     // ── Library ────────────────────────────────────────────────────────────
     list_transcripts: (args) => {

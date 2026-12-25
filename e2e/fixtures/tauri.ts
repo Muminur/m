@@ -70,12 +70,6 @@ function installShim() {
     throw reply.error;
   };
 
-  // As the dialog plugin's init script does in the app: `window.confirm` is an
-  // async function there, so its result is a Promise, whatever the user says.
-  Object.assign(window, {
-    confirm: (message: unknown) => invoke("plugin:dialog|confirm", { message: String(message) }),
-  });
-
   shim.__TAURI_INTERNALS__ = {
     metadata: {
       currentWindow: { label: "main" },

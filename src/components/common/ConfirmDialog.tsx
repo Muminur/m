@@ -1,0 +1,172 @@
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { useConfirmStore, type Question } from "@/stores/confirmStore";
+
+/**
+ * Shows the questions `confirmDestructive` puts. Mounted once, in the main
+ * window's shell.
+ */
+export function ConfirmDialogHost() {
+  const question = useConfirmStore((s) => s.question);
+
+  useEffect(() => {
+    useConfirmStore.setState({ hosted: true });
+    return () => {
+      // A question nobody can see any more is answered no.
+      useConfirmStore.getState().question?.answer(false);
+      useConfirmStore.setState({ hosted: false });
+    };
+  }, []);
+
+  return question && createPortal(<ConfirmDialog question={question} />, document.body);
+}
+
+/**
+ * A plain element rather than <dialog>. Tab would have to be handled here all
+ * the same (a modal <dialog> lets it leave the page, and WebKit need not Tab to
+ * buttons at all), and jsdom cannot open one, so it could not be tested.
+ */
+function ConfirmDialog({ question }: { question: Question }) {
+  const { title, message, labels, opener, answer } = question;
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const messageId = useId();
+
+  useLayoutEffect(() => {
+    const returnFocus = rememberFocus(opener);
+    // The rest of the page cannot be clicked, focused or read while this is up.
+    const behind = Array.from(document.body.children).filter(
+      (element) => element !== overlayRef.current && !element.hasAttribute("inert")
+    );
+    behind.forEach((element) => element.setAttribute("inert", ""));
+    cancelRef.current?.focus();
+
+    // Keys stop here, so that no shortcut of the page behind acts on one.
+    const handleKey = (event: KeyboardEvent) => {
+      event.stopPropagation();
+      if (event.key === "Enter" && event.repeat) {
+        // Held down since before it opened, or held on a button: not a press of one.
+        event.preventDefault();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        answer(false);
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        // With two buttons, forwards and backwards both lead to the other one.
+        (document.activeElement === cancelRef.current ? confirmRef : cancelRef).current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKey, true);
+
+    return () => {
+      window.removeEventListener("keydown", handleKey, true);
+      behind.forEach((element) => element.removeAttribute("inert"));
+      returnFocus();
+    };
+  }, [opener, answer]);
+
+  return (
+    <div
+      ref={overlayRef}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      onClickCapture={(event) => {
+        // The second click of the double click that asked lands somewhere on this
+        // dialog, maybe on a button. It is no answer.
+        if (event.detail > 1) event.stopPropagation();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) answer(false);
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={messageId}
+        className="w-96 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-background p-5 shadow-lg"
+      >
+        <h2 id={titleId} className="text-base font-semibold">
+          {title}
+        </h2>
+        <p id={messageId} className="mt-2 text-sm text-muted-foreground">
+          {message}
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={() => answer(false)}
+            className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {labels.cancel}
+          </button>
+          <button
+            ref={confirmRef}
+            type="button"
+            onClick={() => answer(true)}
+            className="rounded-md bg-destructive px-3 py-1.5 text-sm font-medium text-destructive-foreground hover:bg-red-700 dark:hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {labels.confirm}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Call when the dialog opens. The function returned, called when it closes,
+ * gives the focus back to `opener`. If that control leaves the page, as a
+ * deleted row's button does shortly after a yes, the nearest part of the page
+ * around it that is still there takes the focus.
+ */
+function rememberFocus(opener: Element | null): () => void {
+  if (!(opener instanceof HTMLElement) || opener === document.body) return () => {};
+  const around: HTMLElement[] = [];
+  for (let at = opener.parentElement; at && at !== document.body; at = at.parentElement) {
+    around.push(at);
+  }
+
+  const focusAround = () => {
+    const place = around.find((element) => element.isConnected);
+    if (!place) return;
+    if (!place.hasAttribute("tabindex")) {
+      // It is no control: focusable only while it has the focus, and without
+      // the ring, which would frame a whole part of the page.
+      place.setAttribute("tabindex", "-1");
+      place.style.outline = "none";
+      const restore = () => {
+        place.removeAttribute("tabindex");
+        place.style.outline = "";
+      };
+      place.addEventListener("blur", restore, { once: true });
+    }
+    place.focus({ preventScroll: true });
+  };
+
+  return () => {
+    if (!opener.isConnected) return focusAround();
+    opener.focus();
+
+    // Watch for the control leaving, until the user turns to something else.
+    const stop = () => {
+      watcher.disconnect();
+      document.removeEventListener("focusin", handleTurn, true);
+      document.removeEventListener("pointerdown", handleTurn, true);
+    };
+    const handleTurn = (event: Event) => {
+      if (event.target !== opener) stop();
+    };
+    const watcher = new MutationObserver(() => {
+      if (opener.isConnected) return;
+      stop();
+      // Removing the focused control leaves the focus on nothing.
+      if (document.activeElement === document.body) focusAround();
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("focusin", handleTurn, true);
+    document.addEventListener("pointerdown", handleTurn, true);
+  };
+}

@@ -264,6 +264,7 @@ describe.each(THEMES)("colours set by components, in the %s theme", (theme) => {
     const files = Object.keys(mountedSources());
     expect(files).toContain("/src/components/transcription/ModelManager.tsx");
     expect(files).toContain("/src/components/batch/StatusBadge.tsx");
+    expect(files).toContain("/src/components/common/ConfirmDialog.tsx");
     expect(files).toContain("/src/components/recording/FloatingRecorder.tsx");
     expect(files).not.toContain("/src/components/recording/CloudTranscription.tsx");
     // Behind the same barrel as mounted editors, but nothing asks for it.
@@ -278,6 +279,9 @@ describe.each(THEMES)("colours set by components, in the %s theme", (theme) => {
       );
 
     seen("common/Sidebar.tsx", "text-muted-foreground", "bg-sidebar-bg");
+    // The confirming button and the question above it.
+    seen("common/ConfirmDialog.tsx", "text-destructive-foreground", PAGE, "bg-destructive");
+    seen("common/ConfirmDialog.tsx", "text-muted-foreground", PAGE, "bg-background");
     // The row of the open transcript.
     seen("library/LibraryList.tsx", "text-muted-foreground", PAGE, "bg-accent");
     // The floating recorder's pill, over a transparent window.

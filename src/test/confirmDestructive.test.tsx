@@ -1,0 +1,271 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { confirm } from "@tauri-apps/plugin-dialog";
+import { ConfirmDialogHost } from "@/components/common/ConfirmDialog";
+import { confirmDestructive } from "@/lib/confirmDestructive";
+import { useConfirmStore } from "@/stores/confirmStore";
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
+
+const answers = vi.fn<(confirmed: boolean) => void>();
+
+// "Wipe" and "Keep", so that it is plain whose words the buttons carry.
+const ask = (message = "Delete it for good?") =>
+  confirmDestructive(message, "Delete permanently", { confirm: "Wipe", cancel: "Keep" });
+
+/** A page with controls that ask, and one that does not. */
+function Page({ rows = ["a"] }: { rows?: string[] }) {
+  return (
+    <>
+      <button type="button">elsewhere</button>
+      <ul aria-label="Rows">
+        {rows.map((row) => (
+          <li key={row}>
+            <button type="button" onClick={() => void ask().then(answers)}>
+              Delete {row}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialogHost />
+    </>
+  );
+}
+
+const opener = () => screen.getByRole("button", { name: "Delete a" });
+const dialog = () => screen.getByRole("alertdialog");
+const button = (name: string) => within(dialog()).getByRole("button", { name });
+/** What lies around the dialog's panel: a click there is a click outside. */
+const outside = () => dialog().parentElement!;
+const isClosed = () => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+/** Render the page and ask the question from its control. */
+async function open(rows?: string[]) {
+  const user = userEvent.setup();
+  const view = render(<Page rows={rows} />);
+  await user.click(opener());
+  return { user, view };
+}
+
+describe("confirmDestructive", () => {
+  let browserDialog: MockInstance<typeof window.confirm>;
+
+  beforeEach(() => {
+    answers.mockClear();
+    vi.mocked(confirm).mockReset();
+    browserDialog = vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  // The system's dialog has the destructive button as its default.
+  afterEach(() => {
+    expect(confirm).not.toHaveBeenCalled();
+    expect(browserDialog).not.toHaveBeenCalled();
+    browserDialog.mockRestore();
+  });
+
+  it("puts the caller's words in an alert dialog of the app's own", async () => {
+    await open();
+
+    expect(dialog()).toHaveAccessibleName("Delete permanently");
+    expect(dialog()).toHaveAccessibleDescription("Delete it for good?");
+    expect(dialog()).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog()).getAllByRole("button")).toEqual([button("Keep"), button("Wipe")]);
+    expect(answers).not.toHaveBeenCalled();
+  });
+
+  it("is a yes for the confirming button", async () => {
+    const { user } = await open();
+
+    await user.click(button("Wipe"));
+
+    expect(answers).toHaveBeenCalledExactlyOnceWith(true);
+    isClosed();
+  });
+
+  it.each<[string, (user: UserEvent) => Promise<void>]>([
+    ["Cancel", (user) => user.click(button("Keep"))],
+    ["Escape", (user) => user.keyboard("{Escape}")],
+    ["a click outside", (user) => user.click(outside())],
+    ["Enter right after it opened", (user) => user.keyboard("{Enter}")],
+    ["Space right after it opened", (user) => user.keyboard(" ")],
+  ])("is a no for %s", async (_way, answerThatWay) => {
+    const { user } = await open();
+
+    await answerThatWay(user);
+
+    expect(answers).toHaveBeenCalledExactlyOnceWith(false);
+    isClosed();
+  });
+
+  it("stays open for a click inside it", async () => {
+    const { user } = await open();
+
+    await user.click(within(dialog()).getByText("Delete it for good?"));
+
+    expect(dialog()).toBeInTheDocument();
+    expect(answers).not.toHaveBeenCalled();
+  });
+
+  // The double click that asked must not also answer.
+  it("takes the second click of a double click for no answer", async () => {
+    await open();
+
+    for (const target of [outside(), button("Wipe"), button("Keep")]) {
+      fireEvent.click(target, { detail: 2 });
+    }
+
+    expect(dialog()).toBeInTheDocument();
+    expect(answers).not.toHaveBeenCalled();
+  });
+
+  // Holding Enter on the control that asked repeats it onto Cancel.
+  it("is not answered by an Enter key that is being held down", async () => {
+    const { user } = await open();
+    // False when the key's default, pressing the focused button, is called off.
+    expect(fireEvent.keyDown(button("Keep"), { key: "Enter", repeat: true })).toBe(false);
+
+    await user.tab();
+
+    expect(button("Wipe")).toHaveFocus();
+    expect(fireEvent.keyDown(button("Wipe"), { key: "Enter", repeat: true })).toBe(false);
+    expect(answers).not.toHaveBeenCalled();
+  });
+
+  it("keeps Tab and Shift+Tab inside", async () => {
+    const { user } = await open();
+
+    for (const [shift, next] of [
+      [false, "Wipe"],
+      [false, "Keep"],
+      [true, "Wipe"],
+      [true, "Keep"],
+    ] as const) {
+      await user.tab({ shift });
+      expect(button(next)).toHaveFocus();
+    }
+    // A click on the words takes the focus off both buttons.
+    await user.click(within(dialog()).getByText("Delete it for good?"));
+    await user.tab();
+    expect(button("Keep")).toHaveFocus();
+  });
+
+  it("makes the rest of the page inert while it is open", async () => {
+    const { user, view } = await open();
+
+    expect(view.container).toHaveAttribute("inert");
+    expect(dialog().closest("[inert]")).toBeNull();
+    await user.click(button("Keep"));
+    expect(view.container).not.toHaveAttribute("inert");
+  });
+
+  it("lets no key reach the page behind it", async () => {
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+    document.addEventListener("keydown", heard);
+    const { user } = await open();
+
+    await user.keyboard("f{Tab}{Escape}");
+    expect(heard).not.toHaveBeenCalled();
+
+    // Once it is closed the page hears its keys again.
+    await user.keyboard("f");
+    expect(heard).toHaveBeenCalled();
+    window.removeEventListener("keydown", heard);
+    document.removeEventListener("keydown", heard);
+  });
+
+  it("answers a second question no while one is open, and keeps the first", async () => {
+    const { user } = await open();
+
+    await act(async () => expect(await ask("And this one?")).toBe(false));
+
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    expect(dialog()).toHaveAccessibleDescription("Delete it for good?");
+    expect(answers).not.toHaveBeenCalled();
+    await user.click(button("Wipe"));
+    expect(answers).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("asks again once the first question is answered", async () => {
+    const { user } = await open();
+    await user.click(button("Keep"));
+
+    await user.click(opener());
+
+    expect(dialog()).toBeInTheDocument();
+  });
+
+  it("is a no when nothing is there to show the question", async () => {
+    await expect(ask()).resolves.toBe(false);
+  });
+
+  it("is a no when asking fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<Page />);
+    const set = vi.spyOn(useConfirmStore, "setState").mockImplementationOnce(() => {
+      throw new Error("no store");
+    });
+
+    await expect(ask()).resolves.toBe(false);
+
+    set.mockRestore();
+    log.mockRestore();
+  });
+
+  it("is a no when what shows it goes away with the question open", async () => {
+    const { view } = await open();
+
+    await act(async () => view.unmount());
+
+    expect(answers).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  describe("focus", () => {
+    it("starts on Cancel and goes back to the control that asked", async () => {
+      const { user } = await open();
+      expect(button("Keep")).toHaveFocus();
+
+      await user.keyboard("{Escape}");
+
+      expect(opener()).toHaveFocus();
+    });
+
+    // As a deleted row's button does: after the answer, not with it.
+    it("moves to what is around the control when that leaves", async () => {
+      const { user, view } = await open(["a", "b"]);
+      await user.click(button("Wipe"));
+
+      await act(async () => view.rerender(<Page rows={["b"]} />));
+
+      const list = screen.getByRole("list", { name: "Rows" });
+      expect(list).toHaveFocus();
+      // No ring round a whole part of the page: it is no control.
+      expect(list.style.outline).toBe("none");
+      // Only for as long as it has the focus can it be focused at all.
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Delete b" })).toHaveFocus();
+      expect(list).not.toHaveAttribute("tabindex");
+      expect(list.style.outline).toBe("");
+    });
+
+    it("moves there too when the control left while the question was open", async () => {
+      const { user, view } = await open(["a", "b"]);
+      await act(async () => view.rerender(<Page rows={["b"]} />));
+
+      await user.click(button("Keep"));
+
+      expect(screen.getByRole("list", { name: "Rows" })).toHaveFocus();
+    });
+
+    it("stays where the user has put it since", async () => {
+      const { user, view } = await open(["a", "b"]);
+      await user.click(button("Keep"));
+      await user.click(screen.getByRole("button", { name: "elsewhere" }));
+
+      await act(async () => view.rerender(<Page rows={["b"]} />));
+
+      expect(screen.getByRole("button", { name: "elsewhere" })).toHaveFocus();
+    });
+  });
+});

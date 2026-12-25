@@ -1,5 +1,6 @@
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
+import { ConfirmDialogHost } from "./ConfirmDialog";
 import { LibraryList } from "../library/LibraryList";
 import { useState, type ReactNode } from "react";
 
@@ -62,6 +63,8 @@ export function Layout() {
           <Outlet />
         </Pane>
       </main>
+
+      <ConfirmDialogHost />
     </div>
   );
 }
