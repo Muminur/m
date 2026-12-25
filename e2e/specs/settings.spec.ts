@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { appError, expect, test } from "../fixtures/tauri";
+import { appError, expect, test, whisperModel } from "../fixtures/tauri";
 
 const main = (page: Page) => page.getByRole("main");
 const networkPolicy = (page: Page) => main(page).getByRole("combobox", { name: "Network Policy" });
@@ -105,4 +105,34 @@ test("a setting that cannot be saved is said once, and the old value stays", asy
   await expect.poll(() => tauri.callsTo("update_settings").length).toBe(2);
   await expect(language).toHaveValue("en");
   await expect(notices).toHaveCount(1);
+});
+
+test("a default model that cannot be saved is said once, and the old one stays", async ({
+  page,
+  tauri,
+}) => {
+  tauri.data.models = ["Base", "Small"].map((name) =>
+    whisperModel(name.toLowerCase(), name, 100, { isDownloaded: true, isDefault: name === "Base" })
+  );
+  let reason = "The database is locked.";
+  tauri.on("set_default_model", () => {
+    throw appError("StorageError", "DatabaseError", reason);
+  });
+  await page.goto("/settings");
+  const notices = page.locator("[data-sonner-toast]");
+  const base = main(page).getByRole("radio", { name: /Base/ });
+  const small = main(page).getByRole("radio", { name: /Small/ });
+  await expect(base).toBeChecked();
+
+  await small.click();
+
+  await expect(notices).toHaveText([`Your change could not be saved: ${reason}`]);
+  await expect(base).toBeChecked();
+  await expect(small).not.toBeChecked();
+
+  // Trying again does not pile up notices: the one there takes the new reason.
+  reason = "The disk is full.";
+  await small.click();
+  await expect(notices).toHaveText([`Your change could not be saved: ${reason}`]);
+  await expect(base).toBeChecked();
 });

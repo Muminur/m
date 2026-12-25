@@ -2,6 +2,7 @@ import { useEffect, useId } from "react";
 import { Link } from "react-router-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { useModelStore } from "@/stores/modelStore";
+import { notifySaveFailed } from "@/lib/notifySaveFailed";
 import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 import { PlatformNotice } from "@/components/common/PlatformNotice";
 
@@ -33,6 +34,13 @@ export function DefaultModelSettings({
 
   const downloaded = models.filter((m) => m.isDownloaded);
   const currentDefault = downloaded.find((m) => m.isDefault);
+
+  const chooseDefault = async (modelId: string) => {
+    // The store keeps the reason for the model manager to show. This page says it
+    // as it does for its other settings.
+    const failure = await useModelStore.getState().setDefaultModel(modelId);
+    if (failure !== null) notifySaveFailed(failure);
+  };
 
   return (
     <div className="space-y-3">
@@ -83,7 +91,7 @@ export function DefaultModelSettings({
                   checked={isCurrent}
                   disabled={!!unavailable}
                   aria-describedby={unavailable ? reasonId : undefined}
-                  onChange={() => useModelStore.getState().setDefaultModel(m.id)}
+                  onChange={() => void chooseDefault(m.id)}
                   className="mt-0.5 flex-none"
                 />
                 <div className="min-w-0 flex-1">

@@ -21,7 +21,8 @@ interface ModelState {
   downloadModel: (modelId: string) => Promise<void>;
   cancelDownload: (modelId: string) => Promise<void>;
   deleteModel: (modelId: string) => Promise<void>;
-  setDefaultModel: (modelId: string) => Promise<void>;
+  /** Resolves to why it failed, or to null. The reason is in `error` too. */
+  setDefaultModel: (modelId: string) => Promise<string | null>;
   initEventListeners: () => void;
 }
 
@@ -91,8 +92,11 @@ export const useModelStore = create<ModelState>((set, get) => ({
       set((s) => ({
         models: s.models.map((m) => ({ ...m, isDefault: m.id === modelId })),
       }));
+      return null;
     } catch (err) {
-      set({ error: formatError(err) });
+      const error = formatError(err);
+      set({ error });
+      return error;
     }
   },
 

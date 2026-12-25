@@ -5,27 +5,35 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { Sidebar } from "@/components/common/Sidebar";
 import { AccelerationSettings } from "@/components/settings/AccelerationSettings";
+import { DefaultModelSettings } from "@/components/settings/DefaultModelSettings";
 import { LanguageSettings } from "@/components/settings/LanguageSettings";
 import { NetworkPolicySettings } from "@/components/settings/NetworkPolicySettings";
 import { TranslationSettings } from "@/components/settings/TranslationSettings";
 import { WatchFolderSettings } from "@/components/settings/WatchFolderSettings";
+import { useModelStore } from "@/stores/modelStore";
 import { useSettingsStore } from "@/stores/settingsStore";
-import type { AppSettings } from "@/lib/types";
+import type { AppSettings, WhisperModel } from "@/lib/types";
 import i18n from "@/i18n";
 
-// Every control that saves a setting, on the real settings store, against a
-// backend that cannot write the settings file.
+// Every control that saves a setting, on the real stores, against a backend that
+// cannot write the settings file, nor the database that keeps the default model.
 
 const HELD = "The settings file is being used by another program.";
 
+const MODELS = [
+  { id: "base", displayName: "Base", isDownloaded: true, isDefault: true },
+  { id: "small", displayName: "Small", isDownloaded: true, isDefault: false },
+] as WhisperModel[];
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn((command: string) => {
-    if (command === "update_settings") {
+    if (command === "update_settings" || command === "set_default_model") {
       return Promise.reject({
         kind: "StorageError",
         detail: { code: "IoError", message: HELD },
       });
     }
+    if (command === "list_models") return Promise.resolve(MODELS);
     if (command === "list_watch_folders") return Promise.resolve(["/audio/a"]);
     if (command === "list_translation_models") return Promise.resolve([]);
     if (command === "is_metal_available") return Promise.resolve(false);
@@ -34,12 +42,6 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: () => Promise.resolve("/audio/new") }));
-vi.mock("@/stores/modelStore", () => ({
-  useModelStore: () => ({
-    models: [{ id: "base", displayName: "Base", isDownloaded: true, isDefault: true }],
-    loadModels: vi.fn(),
-  }),
-}));
 
 const SETTINGS: AppSettings = {
   theme: "system",
@@ -101,6 +103,15 @@ const CONTROLS: Control[] = [
     unchanged: () => expect(screen.getByRole("radio", { name: /^Auto/ })).toBeChecked(),
   },
   {
+    of: "the default model",
+    shown: <DefaultModelSettings />,
+    change: () => fireEvent.click(screen.getByRole("radio", { name: /Small/ })),
+    unchanged: () => {
+      expect(screen.getByRole("radio", { name: /Base/ })).toBeChecked();
+      expect(screen.getByRole("radio", { name: /Small/ })).not.toBeChecked();
+    },
+  },
+  {
     of: "auto-translation",
     shown: <TranslationSettings />,
     change: () => fireEvent.click(screen.getByRole("checkbox")),
@@ -155,6 +166,7 @@ describe("a setting that cannot be saved", () => {
   });
 
   it.each(CONTROLS)("is said once, and undone on screen: $of", async (control) => {
+    useModelStore.setState({ models: MODELS, error: null });
     useSettingsStore.setState({ settings: { ...SETTINGS, ...control.settings } });
     render(control.shown);
     await settle();

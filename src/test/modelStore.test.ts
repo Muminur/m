@@ -168,6 +168,27 @@ describe("modelStore", () => {
       expect(models.find((m) => m.id === "base")!.isDefault).toBe(false);
       expect(models.find((m) => m.id === "small")!.isDefault).toBe(true);
     });
+
+    it("answers with the reason when it fails, and keeps the default", async () => {
+      useModelStore.setState({
+        models: [
+          makeModel("base", { isDefault: true, isDownloaded: true }),
+          makeModel("small", { isDownloaded: true }),
+        ],
+      });
+      mockInvoke.mockResolvedValueOnce(undefined);
+      await expect(useModelStore.getState().setDefaultModel("base")).resolves.toBeNull();
+      mockInvoke.mockRejectedValueOnce("database is locked");
+
+      await expect(useModelStore.getState().setDefaultModel("small")).resolves.toBe(
+        "database is locked"
+      );
+
+      const { models, error } = useModelStore.getState();
+      expect(models.find((m) => m.id === "base")!.isDefault).toBe(true);
+      expect(models.find((m) => m.id === "small")!.isDefault).toBe(false);
+      expect(error).toBe("database is locked");
+    });
   });
 
   describe("event listeners", () => {
