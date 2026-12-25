@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef, memo } from "react";
+import { useEffect, useCallback, useRef, memo, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useLibraryStore } from "@/stores/libraryStore";
 import { usePlatformStore } from "@/stores/platformStore";
@@ -207,6 +207,28 @@ function SortableHeaders({
 
 const MemoTranscriptRow = memo(TranscriptRow);
 
+/**
+ * One part of a row's second line. It stays on one line, and moves down whole
+ * when there is no room. Its dot hangs before it, where it is cut away if the
+ * part starts a line. The first part, which always does, has none.
+ */
+function RowDetail({
+  isFirst,
+  className = "",
+  children,
+}: {
+  isFirst: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className={`relative flex items-center gap-2 whitespace-nowrap pl-4 ${className}`}>
+      {!isFirst && <span className="absolute left-1.5">·</span>}
+      {children}
+    </span>
+  );
+}
+
 function TranscriptRow({
   transcript,
   isSelected,
@@ -266,26 +288,29 @@ function TranscriptRow({
             />
           )}
         </div>
-        <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
-          {transcript.durationMs != null && (
-            <>
-              <Clock size={11} />
-              <span className="whitespace-nowrap">{formatDuration(transcript.durationMs, t)}</span>
-              <span>·</span>
-            </>
-          )}
-          <span>
-            {formatDistanceToNow(new Date(transcript.createdAt * 1000), {
-              addSuffix: true,
-              locale: dateLocale,
-            })}
-          </span>
-          {transcript.language && (
-            <>
-              <span>·</span>
-              <span className="uppercase">{transcript.language}</span>
-            </>
-          )}
+        <div className="mt-0.5 overflow-hidden text-xs text-muted-foreground">
+          <div className="-ml-4 flex flex-wrap items-center gap-y-0.5">
+            {transcript.durationMs != null && (
+              <RowDetail isFirst>
+                <Clock size={11} className="flex-none" />
+                <span>{formatDuration(transcript.durationMs, t)}</span>
+              </RowDetail>
+            )}
+            {transcript.language && (
+              <RowDetail isFirst={transcript.durationMs == null} className="uppercase">
+                {transcript.language}
+              </RowDetail>
+            )}
+            {/* Last: it is the longest, so it is the one to move down. */}
+            <RowDetail isFirst={transcript.durationMs == null && !transcript.language}>
+              <span>
+                {formatDistanceToNow(new Date(transcript.createdAt * 1000), {
+                  addSuffix: true,
+                  locale: dateLocale,
+                })}
+              </span>
+            </RowDetail>
+          </div>
         </div>
       </div>
       <div
