@@ -23,6 +23,38 @@ const lines = (target: Locator) =>
 const whole = (target: Locator) =>
   target.evaluate((element) => element.scrollWidth <= element.clientWidth);
 
+/** How wide an element would be with all its words on one line. */
+const oneLineWidth = (target: Locator) =>
+  target.evaluate((element) => {
+    const copy = element.cloneNode(true) as HTMLElement;
+    copy.style.cssText = "position: absolute; white-space: nowrap";
+    element.after(copy);
+    const { width } = copy.getBoundingClientRect();
+    copy.remove();
+    return width;
+  });
+
+/**
+ * The words inside an element, each with the boxes it is drawn in: one, unless it
+ * is split between lines. The dots between the parts of a library row's second
+ * line are not words, and hang outside it on purpose.
+ */
+const words = (target: Locator) =>
+  target.evaluate((element) => {
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const found: { word: string; boxes: { left: number; right: number }[] }[] = [];
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      for (const match of text.textContent!.matchAll(/[^\s·]+/g)) {
+        const range = document.createRange();
+        range.setStart(text, match.index!);
+        range.setEnd(text, match.index! + match[0].length);
+        const boxes = Array.from(range.getClientRects(), ({ left, right }) => ({ left, right }));
+        found.push({ word: match[0], boxes });
+      }
+    }
+    return found;
+  });
+
 test("a short duration stays on one line in the library list", async ({ page, tauri }) => {
   await page.setViewportSize(SMALLEST);
   // A long date beside it leaves the duration the least room.
@@ -82,41 +114,73 @@ test("model cards sit side by side in the window as it opens", async ({ page }) 
   }
 });
 
+// The system's font differs from one system to the next, so the row is also drawn
+// wider than any of those, and narrower. `change` is what a style does to the
+// width of the words, checked so that one without effect cannot pass for a test.
+const FONTS = [
+  { font: "the system's font", change: 0, css: "" },
+  {
+    font: "a wider font",
+    change: 1,
+    // Named twice: Chromium draws a lone `monospace` smaller, and all sizes in rem with it.
+    css: "* { font-family: monospace, monospace !important; letter-spacing: 0.05em !important }",
+  },
+  {
+    font: "a narrower font",
+    change: -1,
+    // Arial Narrow where it is installed; the closer letters narrow the rest.
+    css: '* { font-family: "Arial Narrow", system-ui !important; letter-spacing: -0.03em !important }',
+  },
+];
+
 // The longest phrase a language has for a date, beside a long duration.
 for (const [language, justNow] of [
   ["en", "less than a minute ago"],
   ["de", "vor weniger als 1 Minute"],
   ["nl", "minder dan een minuut geleden"],
 ]) {
-  test(`a library row's date stays on one line in ${language}`, async ({ page, tauri }) => {
-    await page.setViewportSize(OPENING);
-    tauri.data.settings.language = language;
-    tauri.data.transcripts = [
-      transcript("memo", {
-        title: "Weekly planning notes",
-        durationMs: 3_725_000,
-        language: "en",
-        createdAt: Math.floor(Date.now() / 1000),
-      }),
-    ];
-    await page.goto("/library");
-    const row = page.getByRole("listitem");
+  for (const { font, change, css } of FONTS) {
+    // No comma in the name: a CI annotation's title ends at the first one.
+    test(`a library row shows its date whole in ${language} with ${font}`, async ({
+      page,
+      tauri,
+    }) => {
+      await page.setViewportSize(OPENING);
+      tauri.data.settings.language = language;
+      tauri.data.transcripts = [
+        transcript("memo", {
+          title: "Weekly planning notes",
+          durationMs: 3_725_000,
+          language: "en",
+          createdAt: Math.floor(Date.now() / 1000),
+        }),
+      ];
+      await page.goto("/library");
+      const row = page.getByRole("listitem");
+      const date = row.getByText(justNow);
+      await expect(date).toBeVisible();
+      const asItComes = await oneLineWidth(date);
+      if (css) await page.addStyleTag({ content: css });
+      expect(Math.sign((await oneLineWidth(date)) - asItComes)).toBe(change);
+      const title = row.getByRole("link", { name: "Weekly planning notes" });
+      const column = (await title.locator("xpath=../..").boundingBox())!;
+      const buttons = (await row.locator(":scope > div").last().boundingBox())!;
+      expect(column.x + column.width).toBeLessThanOrEqual(buttons.x);
 
-    const date = row.getByText(justNow);
-    await expect(date).toBeVisible();
-    expect(await lines(date)).toBe(1);
-    // The words themselves: whole, clear of the buttons, and where the date has
-    // moved down, starting where the title does.
-    const words = await date.evaluate((element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      const { left, right } = range.getBoundingClientRect();
-      return { left, right };
+      // Each word of the second line is in one piece and inside the row's column:
+      // not split, not cut off, not under the buttons.
+      for (const { word, boxes } of await words(title.locator("xpath=../following-sibling::div"))) {
+        expect(boxes, word).toHaveLength(1);
+        expect(boxes[0].left, word).toBeGreaterThanOrEqual(column.x);
+        expect(boxes[0].right, word).toBeLessThanOrEqual(column.x + column.width);
+      }
+      // The date takes one line wherever a line is wide enough for it. There is no
+      // room for it beside the duration, so it starts where the title does.
+      if ((await oneLineWidth(date)) <= column.width) expect(await lines(date)).toBe(1);
+      const [first] = await words(date);
+      expect(Math.abs(first.boxes[0].left - (await title.boundingBox())!.x)).toBeLessThan(1);
+      // The title has the whole column: only one longer than that is cut.
+      if ((await oneLineWidth(title)) <= column.width) expect(await whole(title)).toBe(true);
     });
-    const title = row.getByRole("link", { name: "Weekly planning notes" });
-    const buttons = await row.locator(":scope > div").last().boundingBox();
-    expect(words.right).toBeLessThanOrEqual(buttons!.x);
-    expect(Math.abs(words.left - (await title.boundingBox())!.x)).toBeLessThan(1);
-    expect(await whole(title)).toBe(true);
-  });
+  }
 }

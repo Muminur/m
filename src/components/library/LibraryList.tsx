@@ -208,9 +208,11 @@ function SortableHeaders({
 const MemoTranscriptRow = memo(TranscriptRow);
 
 /**
- * One part of a row's second line. It stays on one line, and moves down whole
- * when there is no room. Its dot hangs before it, where it is cut away if the
- * part starts a line. The first part, which always does, has none.
+ * One part of a row's second line. When there is no room for it beside the
+ * others it moves down whole, and only one wider than the line itself, as a date
+ * is in some fonts, breaks between its words. Its dot hangs before it, where it
+ * is cut away if the part starts a line. The first part, which always does, has
+ * none.
  */
 function RowDetail({
   isFirst,
@@ -222,7 +224,7 @@ function RowDetail({
   children: ReactNode;
 }) {
   return (
-    <span className={`relative flex items-center gap-2 whitespace-nowrap pl-4 ${className}`}>
+    <span className={`relative flex items-center gap-2 pl-4 ${className}`}>
       {!isFirst && <span className="absolute left-1.5">·</span>}
       {children}
     </span>
