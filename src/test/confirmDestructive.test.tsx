@@ -221,6 +221,126 @@ describe("confirmDestructive", () => {
     expect(answers).toHaveBeenCalledExactlyOnceWith(false);
   });
 
+  // After the answer the focus is back on a control that Enter presses, and the
+  // key may still be down.
+  describe("a key that answered and is still held down", () => {
+    /**
+     * One repeat of a held key, as a browser delivers it: Enter presses the
+     * focused button each time unless that is called off, which jsdom does not
+     * do by itself. True when nothing called it off.
+     */
+    function repeat(key: string) {
+      const target = document.activeElement as HTMLElement;
+      const wentAhead = fireEvent.keyDown(target, { key, repeat: true });
+      if (wentAhead && key === "Enter" && target.tagName === "BUTTON") fireEvent.click(target);
+      return wentAhead;
+    }
+
+    it.each<[string, string, boolean]>([
+      ["Enter on Cancel", "Enter", false],
+      ["Enter on the confirming button", "Enter", true],
+      ["Escape", "Escape", false],
+    ])("does nothing with its repeats after %s", async (_way, key, confirmed) => {
+      const heard = vi.fn();
+      const { user } = await open();
+      if (confirmed) await user.tab();
+      window.addEventListener("keydown", heard);
+
+      await user.keyboard(`{${key}>}`);
+      expect(answers).toHaveBeenCalledExactlyOnceWith(confirmed);
+
+      expect([repeat(key), repeat(key)]).toEqual([false, false]);
+      // Letting go of another key does not end this one.
+      fireEvent.keyUp(opener(), { key: "Shift" });
+      expect(repeat(key)).toBe(false);
+      isClosed();
+      expect(heard).not.toHaveBeenCalled();
+      expect(answers).toHaveBeenCalledOnce();
+
+      // Released and pressed again, it is a key like any other.
+      await user.keyboard(`{/${key}}{Enter}`);
+      expect(dialog()).toBeInTheDocument();
+      window.removeEventListener("keydown", heard);
+    });
+
+    // A release that goes to another window, or is otherwise never heard.
+    it.each<[string, () => void]>([
+      ["the window losing the focus", () => fireEvent.blur(window)],
+      ["nothing at all", () => {}],
+    ])("takes a new press with no release heard, after %s", async (_after, happen) => {
+      const { user } = await open();
+      await user.keyboard("{Enter>}");
+      expect(repeat("Enter")).toBe(false);
+      happen();
+
+      // A press of its own, not a repeat. (user-event would release the key first.)
+      expect(fireEvent.keyDown(opener(), { key: "Enter" })).toBe(true);
+      fireEvent.click(opener());
+      expect(dialog()).toBeInTheDocument();
+
+      // Nor are later repeats taken for those of the old press.
+      await user.click(button("Keep"));
+      expect(fireEvent.keyDown(opener(), { key: "Enter", repeat: true })).toBe(true);
+    });
+
+    // Down since before the question opened, and the answer given by mouse.
+    it("does nothing with a key that is still down when a click answers", async () => {
+      const { user } = await open();
+      expect(repeat("Enter")).toBe(false);
+
+      await user.click(button("Keep"));
+
+      expect(repeat("Enter")).toBe(false);
+      isClosed();
+      fireEvent.keyUp(opener(), { key: "Enter" });
+      expect(fireEvent.keyDown(opener(), { key: "Enter", repeat: true })).toBe(true);
+    });
+
+    it("leaves no listener on the window", async () => {
+      const user = userEvent.setup();
+      render(<Page />);
+      const add = vi.spyOn(window, "addEventListener");
+      const remove = vi.spyOn(window, "removeEventListener");
+      const captures = (options: unknown) =>
+        options === true || !!(options as AddEventListenerOptions | undefined)?.capture;
+      /** The key and focus listeners added since, and not taken away again. */
+      const left = () =>
+        add.mock.calls
+          .filter(([type]) => ["keydown", "keyup", "blur"].includes(type))
+          .filter(
+            ([type, listener, options]) =>
+              !remove.mock.calls.some(
+                (call) =>
+                  call[0] === type &&
+                  call[1] === listener &&
+                  captures(call[2]) === captures(options)
+              )
+          )
+          .map(([type]) => type);
+
+      await user.click(opener());
+      await user.keyboard("{Enter>}");
+      expect(left()).not.toEqual([]);
+      await user.keyboard("{/Enter}");
+      expect(left()).toEqual([]);
+
+      await user.click(opener());
+      await user.keyboard("{Escape>}");
+      expect(left()).not.toEqual([]);
+      fireEvent.blur(window);
+      expect(left()).toEqual([]);
+
+      // With no key down there is nothing to wait for.
+      await user.keyboard("{/Escape}");
+      await user.click(opener());
+      await user.click(button("Keep"));
+      expect(left()).toEqual([]);
+
+      add.mockRestore();
+      remove.mockRestore();
+    });
+  });
+
   describe("focus", () => {
     it("starts on Cancel and goes back to the control that asked", async () => {
       const { user } = await open();

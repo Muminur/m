@@ -167,6 +167,66 @@ test("nothing behind the delete question can be clicked or tabbed to", async ({ 
   expect(tauri.callsTo("permanently_delete_transcript")).toEqual([]);
 });
 
+// The answer to a key puts the focus back on the bin, which Enter presses, and
+// the key may still be down. A second `down` of a key that is down is a repeat.
+test("an Enter held on Cancel does not ask again", async ({ page, tauri }) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", isDeleted: true })];
+  await page.goto("/library?filter=trash");
+  const remove = page.getByRole("button", { name: "Permanently delete Memo" });
+  const question = page.getByRole("alertdialog");
+  await remove.click();
+  await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+
+  await expect(question).toBeHidden();
+  await expect(remove).toBeFocused();
+  // Released, it is a key like any other.
+  await page.keyboard.up("Enter");
+  await page.keyboard.press("Enter");
+  await expect(question).toBeVisible();
+  expect(tauri.callsTo("permanently_delete_transcript")).toEqual([]);
+});
+
+test("an Enter held on the confirming button asks nothing more", async ({ page, tauri }) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", isDeleted: true })];
+  // Held back, so the row is still there, with the focus on its bin again.
+  let finish = () => {};
+  tauri.on(
+    "permanently_delete_transcript",
+    () =>
+      new Promise<null>((resolve) => {
+        finish = () => {
+          tauri.data.transcripts = [];
+          resolve(null);
+        };
+      })
+  );
+  await page.goto("/library?filter=trash");
+  const remove = page.getByRole("button", { name: "Permanently delete Memo" });
+  const question = page.getByRole("alertdialog");
+  await remove.click();
+  await page.keyboard.press("Tab");
+  await expect(question.getByRole("button", { name: "Delete" })).toBeFocused();
+
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+
+  await expect(question).toBeHidden();
+  await expect(remove).toBeFocused();
+  await page.keyboard.up("Enter");
+  await page.keyboard.press("Enter");
+  await expect(question).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  finish();
+  await expect(rows(page)).toHaveCount(0);
+  expect(tauri.callsTo("permanently_delete_transcript")).toEqual([{ transcriptId: "memo" }]);
+});
+
 test("after a delete the focus stays in the list", async ({ page, tauri }) => {
   tauri.data.transcripts = [
     transcript("memo", { title: "Memo", isDeleted: true, createdAt: 2_000 }),

@@ -255,6 +255,32 @@ describe("LibraryList permanent delete", () => {
     expect(deleteTranscript).not.toHaveBeenCalled();
   });
 
+  // Held on a button of the question, Enter repeats onto whatever has the focus
+  // next: the row's bin, which would ask about the same transcript again.
+  it.each([
+    ["Cancel", 0],
+    ["Delete", 1],
+  ])("does nothing more for an Enter held on %s", async (name, deletes) => {
+    const user = userEvent.setup();
+    await user.click(remove());
+    if (name === "Delete") await user.tab();
+    expect(within(question()).getByRole("button", { name })).toHaveFocus();
+
+    await user.keyboard("{Enter>}");
+    expect(remove()).toHaveFocus();
+    // A browser presses the button at each repeat that is not called off.
+    for (let repeats = 0; repeats < 3; repeats += 1) {
+      if (fireEvent.keyDown(remove(), { key: "Enter", repeat: true })) await click(remove());
+    }
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(deleteTranscript).toHaveBeenCalledTimes(deletes);
+
+    await user.keyboard("{/Enter}{Enter}");
+    expect(question()).toBeInTheDocument();
+    expect(deleteTranscript).toHaveBeenCalledTimes(deletes);
+  });
+
   it("deletes nothing where nothing can ask", async () => {
     cleanup();
     renderWithRouter(<LibraryList />);

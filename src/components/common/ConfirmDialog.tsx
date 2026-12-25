@@ -43,8 +43,17 @@ function ConfirmDialog({ question }: { question: Question }) {
     behind.forEach((element) => element.setAttribute("inert", ""));
     cancelRef.current?.focus();
 
+    // The key that went down last and has not come up, as far as is heard here.
+    let keyDown: string | null = null;
+    const handleRelease = (event: KeyboardEvent) => {
+      if (event.key === keyDown) keyDown = null;
+    };
+    const forgetKey = () => {
+      keyDown = null;
+    };
     // Keys stop here, so that no shortcut of the page behind acts on one.
     const handleKey = (event: KeyboardEvent) => {
+      keyDown = event.key;
       event.stopPropagation();
       if (event.key === "Enter" && event.repeat) {
         // Held down since before it opened, or held on a button: not a press of one.
@@ -59,11 +68,17 @@ function ConfirmDialog({ question }: { question: Question }) {
       }
     };
     window.addEventListener("keydown", handleKey, true);
+    window.addEventListener("keyup", handleRelease, true);
+    window.addEventListener("blur", forgetKey);
 
     return () => {
       window.removeEventListener("keydown", handleKey, true);
+      window.removeEventListener("keyup", handleRelease, true);
+      window.removeEventListener("blur", forgetKey);
       behind.forEach((element) => element.removeAttribute("inert"));
       returnFocus();
+      // Still down, a key would now repeat onto the page, and onto that control.
+      if (keyDown !== null) ignoreRepeats(keyDown);
     };
   }, [opener, answer]);
 
@@ -114,6 +129,33 @@ function ConfirmDialog({ question }: { question: Question }) {
       </div>
     </div>
   );
+}
+
+/**
+ * Call when the dialog closes with `key` still down, as it is when it answered.
+ * Until it is let go its repeats do nothing: they press no control and reach no
+ * shortcut. Only repeats are held back, so a new press works even when the
+ * release was never heard. The window losing the focus, where a release goes
+ * unheard, ends the guard too.
+ */
+function ignoreRepeats(key: string) {
+  const stop = () => {
+    window.removeEventListener("keydown", handleKey, true);
+    window.removeEventListener("keyup", handleRelease, true);
+    window.removeEventListener("blur", stop);
+  };
+  const handleKey = (event: KeyboardEvent) => {
+    if (event.key !== key) return;
+    if (!event.repeat) return stop();
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const handleRelease = (event: KeyboardEvent) => {
+    if (event.key === key) stop();
+  };
+  window.addEventListener("keydown", handleKey, true);
+  window.addEventListener("keyup", handleRelease, true);
+  window.addEventListener("blur", stop);
 }
 
 /**
