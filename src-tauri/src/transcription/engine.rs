@@ -8,6 +8,12 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+/// Whether this build contains the speech engine. Without it every
+/// transcription fails, and a recording is only saved.
+pub const fn is_built_in() -> bool {
+    cfg!(target_os = "macos")
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptionParams {

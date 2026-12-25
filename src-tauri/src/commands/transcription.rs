@@ -46,7 +46,7 @@ pub fn get_platform_support() -> PlatformSupport {
         // Each condition is the one that gates the feature itself:
         // whisper-rs in `transcription::engine`, ct2rs in `translation` and
         // the Keychain in `keychain`.
-        transcription: cfg!(target_os = "macos"),
+        transcription: crate::transcription::engine::is_built_in(),
         translation: cfg!(target_os = "macos"),
         secure_storage: cfg!(target_os = "macos"),
     }

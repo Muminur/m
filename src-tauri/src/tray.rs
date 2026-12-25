@@ -39,6 +39,15 @@ pub struct TrayHandle {
     pub current: Mutex<TrayState>,
 }
 
+/// Without the speech engine a stopped recording is only saved.
+fn stop_label(has_speech_engine: bool) -> &'static str {
+    if has_speech_engine {
+        "Stop and Transcribe"
+    } else {
+        "Stop Recording"
+    }
+}
+
 /// Build the tray, register the click handler, and store the handle in app state.
 pub fn setup_tray(app: &App) -> tauri::Result<()> {
     let handle = app.handle();
@@ -49,7 +58,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
     let stop = MenuItem::with_id(
         handle,
         "tray.stop",
-        "Stop and Transcribe",
+        stop_label(crate::transcription::engine::is_built_in()),
         false,
         None::<&str>,
     )?;
@@ -62,7 +71,11 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let show = MenuItem::with_id(handle, "tray.show", "Show WhisperDesk", true, None::<&str>)?;
-    let quit = MenuItem::with_id(handle, "tray.quit", "Quit WhisperDesk", true, Some("Cmd+Q"))?;
+    // Only macOS has this shortcut. Elsewhere Tauri does not connect the keys of
+    // a tray menu to anything, and Windows would show it as "Windows+Q", which
+    // opens the system's search.
+    let quit_keys = cfg!(target_os = "macos").then_some("Cmd+Q");
+    let quit = MenuItem::with_id(handle, "tray.quit", "Quit WhisperDesk", true, quit_keys)?;
 
     let menu = Menu::with_items(
         handle,
@@ -287,5 +300,11 @@ mod tests {
         assert_ne!(TrayState::Idle, TrayState::Recording);
         assert_ne!(TrayState::Recording, TrayState::Paused);
         assert_ne!(TrayState::Paused, TrayState::Idle);
+    }
+
+    #[test]
+    fn stop_item_offers_transcription_only_with_a_speech_engine() {
+        assert_eq!(stop_label(true), "Stop and Transcribe");
+        assert_eq!(stop_label(false), "Stop Recording");
     }
 }
