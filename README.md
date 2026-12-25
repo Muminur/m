@@ -42,7 +42,7 @@ Visit [Releases](https://github.com/Muminur/m/releases) and download the DMG for
 
 Run `WhisperDesk_*_x64-setup.exe` from the [latest release](https://github.com/Muminur/m/releases/latest).
 
-The current Windows build supports the desktop shell and Windows audio capture, but it does **not** include local Whisper inference or offline NLLB translation, and it cannot save API keys. All three need macOS in this version. In the current source, the pages concerned say so and disable those controls, while recording and the YouTube audio download still work; see [what works on Windows](docs/INSTALLATION.md#what-works-on-windows).
+The current Windows build supports the desktop shell and Windows audio capture, but it does **not** include local Whisper inference or offline NLLB translation, and it cannot save API keys. All three need macOS in this version. In the current source, the pages concerned say so and disable those controls, including the YouTube import; recording still works. See [what works on Windows](docs/INSTALLATION.md#what-works-on-windows).
 
 For Gatekeeper help, model setup, source builds, upgrades, and [troubleshooting](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), see the [installation guide](docs/INSTALLATION.md).
 
@@ -69,7 +69,7 @@ Models are downloaded separately and are not bundled with the app:
 - **Waveform and transcript editing** — play and seek recorded audio, click a segment to seek, edit segment text inline, use case-aware find and replace, and undo or redo (Cmd/Ctrl+Z, with Shift to redo). Each segment also has seek and edit buttons that work from the keyboard.
 - **Offline translation on macOS** — download the optional NLLB-200 int8 model, view cached dual subtitles, copy the translation, and optionally translate each completed transcript automatically. Editing a segment discards its cached translation.
 - **Watch folders on macOS** — monitor configured folders and transcribe, in the background and with a selected language/model, the supported audio files that arrive while the app is running, once they stop changing.
-- **Optional YouTube import** — download the audio of one video; on macOS you can then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
+- **Optional YouTube import on macOS** — download the audio of one video and then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
 - **Secure settings** — on macOS, provider API keys are stored in the system Keychain. A settings file that cannot be read or understood is not silently overwritten: the app starts with the default settings, offline, and says which file it was.
 - **Updates** — signed-release update checks at startup and from Settings, an About dialog, light/dark/system themes, and an interface in English, Dutch, or German (the tray menu and messages from the backend are in English).
 
