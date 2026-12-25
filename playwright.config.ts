@@ -18,7 +18,13 @@ export default defineConfig({
   timeout: 30_000,
   // Vite compiles a lazy route on its first visit.
   expect: { timeout: 10_000 },
-  reporter: [["html", { open: "never" }], ["list"]],
+  // On CI, `github` also attaches each failed test to the run as an annotation,
+  // with its name and error, which can be read without the log.
+  reporter: [
+    ["html", { open: "never" }],
+    ["list"],
+    ...(process.env.CI ? [["github"] as const] : []),
+  ],
   use: {
     baseURL: BASE_URL,
     locale: "en-US",
