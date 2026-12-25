@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LibraryList } from "@/components/library/LibraryList";
 import { useLibraryStore } from "@/stores/libraryStore";
 import type { Transcript, TranscriptSort } from "@/lib/types";
-import "@/i18n";
+import i18n from "@/i18n";
 
 // Mock Tauri APIs
 vi.mock("@tauri-apps/api/core", () => ({
@@ -219,9 +219,10 @@ describe("LibraryList permanent delete", () => {
     renderWithRouter(<LibraryList />);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     windowConfirm.mockRestore();
     Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    await act(async () => void (await i18n.changeLanguage("en")));
   });
 
   it("deletes nothing while the question is unanswered", async () => {
@@ -232,13 +233,28 @@ describe("LibraryList permanent delete", () => {
     expect(deleteTranscript).not.toHaveBeenCalled();
   });
 
-  it("asks through i18n, as a warning with a title", async () => {
+  it("asks through i18n, as a warning with a title and named buttons", async () => {
     clickDelete();
     await act(async () => {});
 
     expect(dialogConfirm).toHaveBeenCalledExactlyOnceWith(
       "Permanently delete this transcript? This cannot be undone.",
-      { title: "Delete permanently", kind: "warning" }
+      { title: "Delete permanently", kind: "warning", okLabel: "Delete", cancelLabel: "Cancel" }
+    );
+  });
+
+  it.each([
+    ["de", "Löschen", "Abbrechen"],
+    ["nl", "Verwijderen", "Annuleren"],
+  ])("names the buttons in the app's language: %s", async (language, confirm, cancel) => {
+    await act(() => i18n.changeLanguage(language));
+    const name = i18n.t("library.delete_permanently_named", { title: "Transcript 1" });
+    fireEvent.click(screen.getByRole("button", { name }));
+    await act(async () => {});
+
+    expect(dialogConfirm).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.objectContaining({ okLabel: confirm, cancelLabel: cancel })
     );
   });
 

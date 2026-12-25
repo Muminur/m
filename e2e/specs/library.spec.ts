@@ -68,6 +68,8 @@ const DELETE_QUESTION = {
   message: "Permanently delete this transcript? This cannot be undone.",
   title: "Delete permanently",
   kind: "warning",
+  okButtonLabel: "Delete",
+  cancelButtonLabel: "Cancel",
 };
 
 test("keeps a trashed transcript when the permanent delete is cancelled", async ({

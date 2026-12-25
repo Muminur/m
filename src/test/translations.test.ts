@@ -120,7 +120,16 @@ function shownBy(node: ts.Node): string[] {
     const args = [...(node.arguments ?? [])];
     if (/^toast(\.\w+)?$/.test(callee)) return args.slice(0, 1).flatMap(literalsOf);
     if (/^set\w*(Error|Message)$/.test(callee)) return args.flatMap(literalsOf);
-    if (callee === "confirmDestructive") return args.flatMap(literalsOf);
+    // Its button labels come together, in an object.
+    if (callee === "confirmDestructive") {
+      return args.flatMap((arg) =>
+        ts.isObjectLiteralExpression(arg)
+          ? arg.properties.flatMap((property) =>
+              ts.isPropertyAssignment(property) ? literalsOf(property.initializer) : []
+            )
+          : literalsOf(arg)
+      );
+    }
     if (callee === "Error" && node.getSourceFile().fileName.endsWith(".tsx")) {
       return args.slice(0, 1).flatMap(literalsOf);
     }

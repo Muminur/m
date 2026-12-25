@@ -4,7 +4,7 @@ import { confirmDestructive } from "@/lib/confirmDestructive";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 
-const ask = () => confirmDestructive("Delete it?", "Delete");
+const ask = () => confirmDestructive("Delete it?", "Delete", { confirm: "Wipe", cancel: "Keep" });
 
 describe("confirmDestructive", () => {
   beforeEach(() => vi.mocked(confirm).mockReset());
@@ -17,7 +17,7 @@ describe("confirmDestructive", () => {
   describe("in the app", () => {
     beforeEach(() => Object.assign(window, { __TAURI_INTERNALS__: {} }));
 
-    it("asks the dialog plugin, with the title and a warning", async () => {
+    it("asks the dialog plugin, with the title, a warning and its own buttons", async () => {
       vi.mocked(confirm).mockResolvedValue(true);
 
       await expect(ask()).resolves.toBe(true);
@@ -25,6 +25,8 @@ describe("confirmDestructive", () => {
       expect(confirm).toHaveBeenCalledExactlyOnceWith("Delete it?", {
         title: "Delete",
         kind: "warning",
+        okLabel: "Wipe",
+        cancelLabel: "Keep",
       });
     });
 

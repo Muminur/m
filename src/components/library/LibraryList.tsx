@@ -76,7 +76,8 @@ export function LibraryList() {
       isAskingRef.current = true;
       const isConfirmed = await confirmDestructive(
         t("library.delete_confirm_message"),
-        t("library.delete_confirm_title")
+        t("library.delete_confirm_title"),
+        { confirm: t("common.delete"), cancel: t("common.cancel") }
       );
       isAskingRef.current = false;
       if (isConfirmed) await deleteTranscript(transcriptId, true);
