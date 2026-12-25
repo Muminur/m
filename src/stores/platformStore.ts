@@ -13,7 +13,10 @@ interface PlatformSupport {
 
 interface PlatformState extends Omit<PlatformSupport, "os"> {
   os: PlatformOs | null;
-  /** The one request for the answer, shared by everyone who loads. */
+  /**
+   * The wait for the answer to the one request, shared by everyone who loads.
+   * It ends with the answer or after PLATFORM_ANSWER_TIMEOUT_MS.
+   */
   request: Promise<void> | null;
   load: () => Promise<void>;
 }
@@ -23,6 +26,12 @@ const OS_NAMES: Record<PlatformOs, string> = {
   windows: "Windows",
   linux: "Linux",
 };
+
+/**
+ * How long `load` keeps its callers waiting for the answer. The command only
+ * reads how the backend was built, so this is ample for a backend that answers.
+ */
+export const PLATFORM_ANSWER_TIMEOUT_MS = 5_000;
 
 /** The operating system as it is written, for messages that name it. */
 export function osName(os: PlatformOs | null): string {
@@ -43,7 +52,8 @@ function isPlatformSupport(value: unknown): value is PlatformSupport {
 /**
  * What this build of the backend can do. Everything counts as supported until
  * the backend says otherwise: no notice flashes while the answer is on its way,
- * and a backend without the command does not switch anything off.
+ * a backend without the command does not switch anything off, and one that does
+ * not answer holds nobody up for long.
  */
 export const usePlatformStore = create<PlatformState>((set, get) => {
   async function ask() {
@@ -57,6 +67,17 @@ export const usePlatformStore = create<PlatformState>((set, get) => {
     }
   }
 
+  /** Ask, and wait only so long. An answer that comes later is still taken. */
+  function askWithinLimit() {
+    return new Promise<void>((resolve) => {
+      const limit = setTimeout(resolve, PLATFORM_ANSWER_TIMEOUT_MS);
+      void ask().finally(() => {
+        clearTimeout(limit);
+        resolve();
+      });
+    });
+  }
+
   return {
     os: null,
     transcription: true,
@@ -66,7 +87,7 @@ export const usePlatformStore = create<PlatformState>((set, get) => {
     load: () => {
       let request = get().request;
       if (!request) {
-        request = ask();
+        request = askWithinLimit();
         set({ request });
       }
       return request;

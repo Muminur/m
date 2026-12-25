@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { osName, usePlatformStore } from "@/stores/platformStore";
+import { osName, PLATFORM_ANSWER_TIMEOUT_MS, usePlatformStore } from "@/stores/platformStore";
 
 const mockInvoke = vi.mocked(invoke);
 const initialState = usePlatformStore.getState();
@@ -82,6 +82,56 @@ describe("platform support store", () => {
     await load();
 
     expect(support()).toEqual(EVERYTHING);
+  });
+
+  describe("an answer that is slow to come", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is waited for a few seconds and no longer", async () => {
+      mockInvoke.mockReturnValue(new Promise(() => {}));
+      const done = vi.fn();
+
+      void load().then(done);
+      await vi.advanceTimersByTimeAsync(PLATFORM_ANSWER_TIMEOUT_MS - 1);
+      expect(done).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(done).toHaveBeenCalled();
+      expect(support()).toEqual(EVERYTHING);
+    });
+
+    it("is still applied after the wait, and is not asked for again", async () => {
+      let answer!: (value: unknown) => void;
+      mockInvoke.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+      );
+      const first = load();
+      await vi.advanceTimersByTimeAsync(PLATFORM_ANSWER_TIMEOUT_MS);
+      await first;
+
+      await load(); // no second wait
+      answer(WINDOWS);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(support()).toEqual(WINDOWS);
+      expect(asked()).toBe(1);
+    });
+
+    it("leaves no timer behind once it has come", async () => {
+      mockInvoke.mockResolvedValue(WINDOWS);
+
+      await load();
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it("writes the operating system as its proper name", () => {
