@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
 import type { AppSettings, WatchFolderConfig } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
+import i18n from "@/i18n";
 
 interface BackendWatchFolderConfig {
   path: string;
@@ -128,7 +130,15 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       });
       set({ settings: fromBackendSettings(newSettings) });
     } catch (err) {
-      set({ error: formatError(err) });
+      const error = formatError(err);
+      set({ error });
+      // Told here, so that every control tells it, and tells it the same way.
+      // One id: trying again does not pile up notices. `settings` is untouched,
+      // so each control shows what is still in effect.
+      toast.error(i18n.t("settings.save_failed", { error }), {
+        id: "settings-save-failed",
+        duration: 8000,
+      });
       throw err;
     }
   },

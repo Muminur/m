@@ -81,3 +81,28 @@ test("says it is up to date only after an update check that worked", async ({ pa
   await expect(upToDate).toBeVisible();
   await expect(main(page).getByText(offline)).toHaveCount(0);
 });
+
+test("a setting that cannot be saved is said once, and the old value stays", async ({
+  page,
+  tauri,
+}) => {
+  const held = "The settings file is being used by another program.";
+  tauri.on("update_settings", () => {
+    throw appError("StorageError", "IoError", held);
+  });
+  await page.goto("/settings");
+  const notices = page.locator("[data-sonner-toast]");
+  const theme = page.getByTitle("Theme");
+  const language = main(page).getByRole("combobox", { name: "Interface language" });
+
+  await theme.click();
+
+  await expect(notices).toHaveText([`Your change could not be saved: ${held}`]);
+  await expect(theme).toHaveText("System");
+
+  // Trying again, with another control, does not pile up notices.
+  await language.selectOption("de");
+  await expect.poll(() => tauri.callsTo("update_settings").length).toBe(2);
+  await expect(language).toHaveValue("en");
+  await expect(notices).toHaveCount(1);
+});

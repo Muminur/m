@@ -138,7 +138,7 @@ describe("SettingsPage", () => {
     expect(screen.queryByText("Global Shortcuts")).not.toBeInTheDocument();
   });
 
-  it("reports network-policy save success and failure", async () => {
+  it("reports a network-policy save, and leaves a failed one to the store", async () => {
     const { toast } = await import("sonner");
     await act(async () => {
       renderSettings();
@@ -151,11 +151,13 @@ describe("SettingsPage", () => {
       expect(toast.success).toHaveBeenCalledWith("Network policy updated for new requests");
     });
 
+    vi.mocked(toast.success).mockClear();
     mockUpdateSettings.mockRejectedValueOnce(new Error("save failed"));
     fireEvent.change(networkPolicy, { target: { value: "local_only" } });
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Failed to update network policy: save failed");
-    });
+    await waitFor(() => expect(networkPolicy).toBeEnabled());
+    // The settings store says it failed (settingsSaveFailure.test.tsx).
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("disables the network policy selector while saving", async () => {

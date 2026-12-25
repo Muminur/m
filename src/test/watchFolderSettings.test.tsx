@@ -149,7 +149,8 @@ describe("WatchFolderSettings", () => {
       ["add_watch_folder", { folderPath: "/Users/test/New Audio" }],
       ["remove_watch_folder", { folderPath: "/Users/test/New Audio" }],
     ]);
-    expect(toastErrorMock).toHaveBeenCalledWith("Could not watch folder: settings full");
+    // The settings store says the save failed (settingsSaveFailure.test.tsx).
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
   it("keeps persisted settings when stopping a native watcher fails", async () => {

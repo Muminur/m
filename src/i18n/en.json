@@ -115,7 +115,7 @@
     "network_local_only_description": "Allow localhost plus loopback, private, and link-local IP addresses.",
     "network_allow_all_description": "Allow internet calls for cloud transcription, translation, and providers.",
     "network_saved": "Network policy updated for new requests",
-    "network_save_failed": "Failed to update network policy: {{error}}"
+    "save_failed": "Your change could not be saved: {{error}}"
   },
   "ai": {
     "title": "AI Assistant",
@@ -250,8 +250,6 @@
     "watch_failed": "Could not watch folder: {{error}}",
     "stop_failed": "Could not stop watching folder: {{error}}",
     "update_failed": "Could not update watch folder: {{error}}",
-    "model_save_failed": "Could not save watch-folder model: {{error}}",
-    "language_save_failed": "Could not save watch-folder language: {{error}}",
     "enable": "Enable",
     "disable": "Disable",
     "remove": "Remove",

@@ -115,7 +115,7 @@
     "network_local_only_description": "Sta localhost toe, plus loopback-, privé- en link-local-IP-adressen.",
     "network_allow_all_description": "Sta internetoproepen toe voor cloudtranscriptie, vertaling en providers.",
     "network_saved": "Netwerkbeleid bijgewerkt voor nieuwe verzoeken",
-    "network_save_failed": "Opslaan van netwerkbeleid mislukt: {{error}}"
+    "save_failed": "De wijziging kon niet worden opgeslagen: {{error}}"
   },
   "ai": {
     "title": "AI-assistent",
@@ -250,8 +250,6 @@
     "watch_failed": "Map controleren mislukt: {{error}}",
     "stop_failed": "Map niet meer controleren mislukt: {{error}}",
     "update_failed": "Gecontroleerde map bijwerken mislukt: {{error}}",
-    "model_save_failed": "Model voor gecontroleerde map opslaan mislukt: {{error}}",
-    "language_save_failed": "Taal voor gecontroleerde map opslaan mislukt: {{error}}",
     "enable": "Inschakelen",
     "disable": "Uitschakelen",
     "remove": "Verwijderen",

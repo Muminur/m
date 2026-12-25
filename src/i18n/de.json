@@ -115,7 +115,7 @@
     "network_local_only_description": "Erlaubt localhost sowie Loopback-, private und Link-Local-IP-Adressen.",
     "network_allow_all_description": "Erlaubt Internetaufrufe für Cloud-Transkription, Übersetzung und Anbieter.",
     "network_saved": "Netzwerkrichtlinie für neue Anfragen aktualisiert",
-    "network_save_failed": "Netzwerkrichtlinie konnte nicht gespeichert werden: {{error}}"
+    "save_failed": "Die Änderung konnte nicht gespeichert werden: {{error}}"
   },
   "ai": {
     "title": "KI-Assistent",
@@ -250,8 +250,6 @@
     "watch_failed": "Ordner konnte nicht überwacht werden: {{error}}",
     "stop_failed": "Überwachung des Ordners konnte nicht beendet werden: {{error}}",
     "update_failed": "Überwachter Ordner konnte nicht aktualisiert werden: {{error}}",
-    "model_save_failed": "Modell für überwachten Ordner konnte nicht gespeichert werden: {{error}}",
-    "language_save_failed": "Sprache für überwachten Ordner konnte nicht gespeichert werden: {{error}}",
     "enable": "Aktivieren",
     "disable": "Deaktivieren",
     "remove": "Entfernen",

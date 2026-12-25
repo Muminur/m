@@ -53,8 +53,8 @@ export function NetworkPolicySettings() {
                 await updateSettings({ networkPolicy: nextPolicy });
                 toast.success(t("settings.network_saved"));
               } catch (error) {
+                // The settings store has told the user.
                 console.error("Failed to update network policy:", formatError(error));
-                toast.error(t("settings.network_save_failed", { error: formatError(error) }));
               } finally {
                 setIsSaving(false);
               }

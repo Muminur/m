@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { toast } from "sonner";
 import { useSettingsStore } from "@/stores/settingsStore";
 import type { AppSettings } from "@/lib/types";
 
@@ -6,6 +7,7 @@ const mockInvoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
@@ -159,6 +161,41 @@ describe("settingsStore", () => {
       );
 
       expect(useSettingsStore.getState().error).toBe("update failed");
+    });
+  });
+
+  describe("a save that fails", () => {
+    it("is told to the user under one id, leaves the settings, and still rejects", async () => {
+      vi.mocked(toast.error).mockClear();
+      mockInvoke.mockResolvedValueOnce(BACKEND_SETTINGS);
+      await useSettingsStore.getState().loadSettings();
+      const inEffect = useSettingsStore.getState().settings;
+      const held = { kind: "StorageError", detail: { code: "IoError", message: "File in use" } };
+      mockInvoke.mockRejectedValue(held);
+
+      await expect(useSettingsStore.getState().updateSettings({ theme: "dark" })).rejects.toBe(
+        held
+      );
+      await expect(useSettingsStore.getState().updateSettings({ language: "de" })).rejects.toBe(
+        held
+      );
+
+      expect(useSettingsStore.getState().settings).toBe(inEffect);
+      expect(vi.mocked(toast.error).mock.calls).toEqual(
+        Array(2).fill([
+          "Your change could not be saved: File in use",
+          { id: "settings-save-failed", duration: 8000 },
+        ])
+      );
+    });
+
+    it("says nothing when the save works", async () => {
+      vi.mocked(toast.error).mockClear();
+      mockInvoke.mockResolvedValueOnce(BACKEND_SETTINGS);
+
+      await useSettingsStore.getState().updateSettings({ theme: "dark" });
+
+      expect(toast.error).not.toHaveBeenCalled();
     });
   });
 });
