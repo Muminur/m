@@ -257,11 +257,15 @@ test("Integrations invites no key and disables every secret", async ({ page }) =
   }
 });
 
-for (const path of ["/batch", "/captions"]) {
-  test(`${path} does not send the user to transcribe`, async ({ page }) => {
+for (const [path, line] of [
+  ["/batch", "Batch transcription is not available in this version."],
+  ["/captions", "Live captions are not available in this version."],
+]) {
+  test(`${path} says once that it is missing and sends nobody on`, async ({ page }) => {
     await page.goto(path);
 
-    await expect(main(page).getByRole("status")).toHaveText(NO_TRANSCRIPTION);
+    // The line the page has everywhere; one about Windows would add nothing.
+    await expect(main(page).getByText(/not available/)).toHaveText([line]);
     await expect(main(page).getByText(/Transcribe File/)).toHaveCount(0);
     await expect(main(page).getByRole("link")).toHaveCount(0);
   });

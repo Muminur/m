@@ -635,13 +635,26 @@ describe("what else offers transcription", () => {
     expect(screen.queryByText(/Used automatically/)).not.toBeInTheDocument();
   });
 
+  // The page's own line says the feature is missing altogether; a second one
+  // about this system would add nothing.
   it.each([
-    ["Batch", BatchPage, /Add audio files one at a time/],
-    ["Captions", CaptionsPage, /To turn speech into text/],
-  ])("is not the %s page's advice", async (_name, Page, advice) => {
+    [
+      "Batch",
+      BatchPage,
+      "Batch transcription is not available in this version.",
+      /Add audio files one at a time/,
+    ],
+    [
+      "Captions",
+      CaptionsPage,
+      "Live captions are not available in this version.",
+      /To turn speech into text/,
+    ],
+  ])("leaves the %s page one line and no advice", async (_name, Page, line, advice) => {
     await show(<Page />);
 
-    expect(screen.getByRole("status")).toHaveTextContent(NO_TRANSCRIPTION);
+    expect(screen.getByText(line)).toBeVisible();
+    expect(screen.getAllByText(/not available/)).toHaveLength(1);
     expect(screen.queryByText(advice)).not.toBeInTheDocument();
   });
 
