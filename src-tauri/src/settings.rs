@@ -116,8 +116,8 @@ impl Default for AppSettings {
 /// What had to be repaired while loading, so that the user can be told.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Recovery {
-    /// The file did not hold settings. It was moved to `backup`, or left in
-    /// place if that failed, and the defaults are in use, offline.
+    /// The file did not hold settings. It was copied to `backup` and replaced,
+    /// or left in place if that failed, and the defaults are in use, offline.
     Corrupt {
         path: PathBuf,
         backup: Option<PathBuf>,
@@ -495,33 +495,29 @@ impl AppSettings {
         (settings, Some(Recovery::Reset { fields, backup }))
     }
 
-    /// Move a file that does not hold settings out of the way and start over.
+    /// Copy a file that does not hold settings to a new name and start over.
     /// `save` is [`save_to`](Self::save_to), except in tests.
+    ///
+    /// The file itself stays until the offline settings replace it in one
+    /// step. Without a file the next start would be taken for a first one and
+    /// allow network access; with the damaged one it recovers again.
     fn replace_corrupt(
         path: &Path,
         save: fn(&Self, &Path) -> Result<(), AppError>,
     ) -> (Self, Option<Recovery>) {
         let settings = Self::offline_defaults();
-        let aside = backup_path(path, "corrupt");
-        let backup = match retry_while_busy(|| std::fs::rename(path, &aside)) {
+        let copy = backup_path(path, "corrupt");
+        let backup = match copy_whole(path, &copy) {
             Ok(()) => match save(&settings, path) {
-                Ok(()) => Some(aside),
+                Ok(()) => Some(copy),
                 Err(error) => {
                     tracing::warn!(%error, "could not save the settings");
-                    // Without a file the next start would be taken for a first
-                    // one and allow network access. Put the old file back, so
-                    // that the next start recovers from it again.
-                    match retry_while_busy(|| std::fs::rename(&aside, path)) {
-                        Ok(()) => None,
-                        Err(error) => {
-                            tracing::error!(%error, "could not put the settings file back");
-                            Some(aside)
-                        }
-                    }
+                    // Otherwise every start would add another copy.
+                    (!remove_copy(&copy)).then_some(copy)
                 }
             },
             Err(error) => {
-                tracing::warn!(%error, "could not move the corrupt settings file");
+                tracing::warn!(%error, "could not copy the corrupt settings file");
                 None
             }
         };
@@ -794,8 +790,8 @@ mod tests {
         assert_eq!(as_json(&again), recovered(), "still offline");
     }
 
-    /// Moving the file aside and then failing to write a new one must not
-    /// leave the next start without a file, which would make it a first start.
+    /// Failing to write the offline settings must not leave the next start
+    /// without a file, which would make it a first start.
     #[test]
     fn corrupt_file_stays_when_the_offline_settings_cannot_be_saved() {
         let (dir, path) = settings_file(b"{\"theme\":");
@@ -818,6 +814,70 @@ mod tests {
             matches!(&recovery, Some(Recovery::Corrupt { backup: None, .. })),
             "{recovery:?}"
         );
+    }
+
+    /// A crash at any moment must leave a settings file: without one the next
+    /// start would be taken for a first start and go online.
+    #[test]
+    fn corrupt_file_stays_in_place_until_the_offline_settings_replace_it() {
+        let (dir, path) = settings_file(b"{\"theme\":");
+
+        let (_, recovery) = AppSettings::replace_corrupt(&path, |settings, path| {
+            assert_eq!(
+                std::fs::read(path).ok().as_deref(),
+                Some(&b"{\"theme\":"[..]),
+                "no settings file while the offline settings are saved"
+            );
+            settings.save_to(path)
+        });
+
+        let Some(Recovery::Corrupt {
+            backup: Some(backup),
+            ..
+        }) = recovery
+        else {
+            panic!("expected a backup, got {recovery:?}");
+        };
+        assert_eq!(std::fs::read(&backup).unwrap(), b"{\"theme\":");
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written, recovered());
+        assert_eq!(file_names(dir.path()).len(), 2);
+    }
+
+    /// A folder stands in for a file that can be moved but not copied.
+    #[test]
+    fn corrupt_file_that_cannot_be_copied_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("inside"), b"old").unwrap();
+
+        let (settings, recovery) =
+            AppSettings::replace_corrupt(&path, |_, _| panic!("must not save"));
+
+        assert_eq!(as_json(&settings), recovered());
+        assert!(
+            matches!(&recovery, Some(Recovery::Corrupt { backup: None, .. })),
+            "{recovery:?}"
+        );
+        assert_eq!(std::fs::read(path.join("inside")).unwrap(), b"old");
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    #[test]
+    fn corrupt_file_that_cannot_be_replaced_gathers_no_copies() {
+        let (dir, path) = settings_file(b"{\"theme\":");
+
+        for _ in 0..3 {
+            let (_, recovery) = AppSettings::replace_corrupt(&path, disk_full);
+
+            assert!(
+                matches!(&recovery, Some(Recovery::Corrupt { backup: None, .. })),
+                "{recovery:?}"
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), b"{\"theme\":");
+            assert_eq!(file_names(dir.path()), ["settings.json"]);
+        }
     }
 
     #[test]
