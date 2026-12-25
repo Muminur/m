@@ -500,31 +500,25 @@ impl AppSettings {
         };
 
         match parse_object(&bytes) {
-            Some(stored) => Self::from_stored(path, &stored),
+            Some(stored) => Self::from_stored(path, &stored, Self::save_to),
             None => Self::replace_corrupt(path, Self::save_to),
         }
     }
 
-    /// Settings from a file that holds a JSON object.
-    fn from_stored(path: &Path, stored: &Map<String, Value>) -> (Self, Option<Recovery>) {
+    /// Settings from a file that holds a JSON object. `save` is
+    /// [`save_to`](Self::save_to), except in tests.
+    fn from_stored(
+        path: &Path,
+        stored: &Map<String, Value>,
+        save: fn(&Self, &Path) -> Result<(), AppError>,
+    ) -> (Self, Option<Recovery>) {
         let (settings, fields) = repair(stored);
         if fields.is_empty() {
             return (settings, None);
         }
 
-        // The original is copied before it is saved over, so that a value
-        // from a newer version is not lost for good.
-        let copy = backup_path(path, INVALID_LABEL);
-        let backup = match copy_whole(path, &copy) {
-            Ok(()) => {
-                settings.save_or_warn(path);
-                Some(copy)
-            }
-            Err(error) => {
-                tracing::warn!(%error, "could not back up the settings file");
-                None
-            }
-        };
+        // A value from a newer version must not be lost for good.
+        let backup = settings.replace_with_copy(path, INVALID_LABEL, save);
         tracing::warn!(?fields, ?backup, "reset settings that could not be read");
         let recovery = Recovery::Reset {
             path: path.to_path_buf(),
@@ -536,36 +530,44 @@ impl AppSettings {
 
     /// Copy a file that does not hold settings to a new name and start over.
     /// `save` is [`save_to`](Self::save_to), except in tests.
-    ///
-    /// The file itself stays until the offline settings replace it in one
-    /// step. Without a file the next start would be taken for a first one and
-    /// allow network access; with the damaged one it recovers again.
     fn replace_corrupt(
         path: &Path,
         save: fn(&Self, &Path) -> Result<(), AppError>,
     ) -> (Self, Option<Recovery>) {
         let settings = Self::offline_defaults();
-        let copy = backup_path(path, CORRUPT_LABEL);
-        let backup = match copy_whole(path, &copy) {
-            Ok(()) => match save(&settings, path) {
-                Ok(()) => Some(copy),
-                Err(error) => {
-                    tracing::warn!(%error, "could not save the settings");
-                    // Otherwise every start would add another copy.
-                    (!remove_copy(&copy)).then_some(copy)
-                }
-            },
-            Err(error) => {
-                tracing::warn!(%error, "could not copy the corrupt settings file");
-                None
-            }
-        };
+        let backup = settings.replace_with_copy(path, CORRUPT_LABEL, save);
         tracing::error!(path = %path.display(), ?backup, "corrupt settings file; using defaults");
         let recovery = Recovery::Corrupt {
             path: path.to_path_buf(),
             backup,
         };
         (settings, Some(recovery))
+    }
+
+    /// Copy the file at `path` to a new name with `label` and then save over
+    /// it. Returns the copy, or `None` if there is none: without a copy nothing
+    /// is saved, and a failed save removes the copy again.
+    ///
+    /// The file itself stays until the settings replace it in one step.
+    /// Without a file the next start would be taken for a first one and allow
+    /// network access; with the old one it recovers again.
+    fn replace_with_copy(
+        &self,
+        path: &Path,
+        label: &str,
+        save: fn(&Self, &Path) -> Result<(), AppError>,
+    ) -> Option<PathBuf> {
+        let copy = backup_path(path, label);
+        if let Err(error) = copy_whole(path, &copy) {
+            tracing::warn!(%error, "could not copy the old settings file");
+            return None;
+        }
+        if let Err(error) = save(self, path) {
+            tracing::warn!(%error, "could not save the settings");
+            // Otherwise every start would add another copy.
+            return (!remove_copy(&copy)).then_some(copy);
+        }
+        Some(copy)
     }
 
     /// Save to `path`, first keeping a file there that `unread` says was not
@@ -1353,7 +1355,8 @@ mod tests {
         std::fs::write(path.join("inside"), b"old").unwrap();
         let stored = parse_object(br#"{"theme":"solarized","language":"de"}"#).unwrap();
 
-        let (settings, recovery) = AppSettings::from_stored(&path, &stored);
+        let (settings, recovery) =
+            AppSettings::from_stored(&path, &stored, |_, _| panic!("must not save"));
 
         assert_eq!(settings.language, "de");
         assert!(
@@ -1372,6 +1375,40 @@ mod tests {
         let kept = kept_as("invalid", dir.path());
         assert_eq!(kept.len(), 1, "{:?}", file_names(dir.path()));
         assert_eq!(std::fs::read(kept[0].join("inside")).unwrap(), b"old");
+        assert_eq!(AppSettings::load_from(&path).0.language, "nl");
+    }
+
+    #[test]
+    fn file_with_rejected_values_that_cannot_be_replaced_gathers_no_copies() {
+        let original = br#"{"theme":"solarized","language":"de"}"#;
+        let (dir, path) = settings_file(original);
+        let stored = parse_object(original).unwrap();
+
+        let mut last_start = None;
+        for _ in 0..2 {
+            let (settings, recovery) = AppSettings::from_stored(&path, &stored, disk_full);
+
+            assert_eq!(settings.language, "de");
+            assert_eq!(file_names(dir.path()), ["settings.json"]);
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            assert!(
+                matches!(&recovery, Some(Recovery::Reset { backup: None, .. })),
+                "{recovery:?}"
+            );
+            last_start = recovery;
+        }
+
+        // The copy is gone, so the first save has to keep the file after all.
+        customised()
+            .save_with(
+                &path,
+                &UnreadFile::after(last_start.as_ref()),
+                AppSettings::save_to,
+            )
+            .unwrap();
+        let kept = kept_as("invalid", dir.path());
+        assert_eq!(kept.len(), 1, "{:?}", file_names(dir.path()));
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), original);
         assert_eq!(AppSettings::load_from(&path).0.language, "nl");
     }
 
