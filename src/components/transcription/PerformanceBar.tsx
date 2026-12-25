@@ -82,7 +82,7 @@ export function PerformanceBar({ transcriptId }: { transcriptId?: string }) {
   return (
     <div className="flex flex-col gap-1 mt-2">
       {fallback && (
-        <div className="text-xs text-yellow-600 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-950/30 border border-yellow-200 dark:border-yellow-800 rounded px-3 py-1.5">
+        <div className="text-xs text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-950/30 border border-yellow-200 dark:border-yellow-800 rounded px-3 py-1.5">
           ⚠ {t("performance.fallback", fallback)}
         </div>
       )}

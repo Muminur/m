@@ -3,8 +3,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/tauri";
 
-// "Configured" is text-green-600 dark:text-green-400: the palette's lightness.
-const GREEN_600 = /^oklch\(0\.627 /;
+// "Configured" is text-green-700 dark:text-green-400: the palette's lightness.
+const GREEN_700 = /^oklch\(0\.527 /;
 const GREEN_400 = /^oklch\(0\.792 /;
 
 const toaster = (page: Page) => page.locator("[data-sonner-toaster]");
@@ -32,7 +32,7 @@ for (const [theme, system, shown] of [
     await openSettings(page);
 
     await expect(toaster(page)).toHaveAttribute("data-theme", shown);
-    await expect(configured(page)).toHaveCSS("color", shown === "dark" ? GREEN_400 : GREEN_600);
+    await expect(configured(page)).toHaveCSS("color", shown === "dark" ? GREEN_400 : GREEN_700);
   });
 }
 
@@ -48,5 +48,5 @@ test("the system theme follows the system, also when it changes", async ({ page,
   await page.emulateMedia({ colorScheme: "light" });
 
   await expect(toaster(page)).toHaveAttribute("data-theme", "light");
-  await expect(configured(page)).toHaveCSS("color", GREEN_600);
+  await expect(configured(page)).toHaveCSS("color", GREEN_700);
 });

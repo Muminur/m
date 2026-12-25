@@ -674,7 +674,7 @@ function SegmentRow({ segment }: { segment: Segment }) {
       <p className="flex-1 text-sm leading-relaxed">{segment.text}</p>
       {segment.confidence != null && segment.confidence < 0.6 && (
         <span
-          className="flex-none text-xs text-yellow-500 self-start pt-0.5"
+          className="flex-none text-xs text-yellow-700 dark:text-yellow-500 self-start pt-0.5"
           title={t("transcript.confidence", { percent: Math.round(segment.confidence * 100) })}
         >
           ⚠

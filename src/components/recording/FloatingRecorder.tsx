@@ -171,7 +171,7 @@ export function FloatingRecorder() {
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-lg transition-all duration-200 disabled:opacity-60 ${
             isRecording
               ? "bg-red-600 ring-2 ring-red-400/40 animate-pulse hover:bg-red-700"
-              : "bg-red-500 hover:bg-red-600 active:scale-95"
+              : "bg-red-600 hover:bg-red-700 active:scale-95"
           }`}
         >
           {isStopping || busy ? (

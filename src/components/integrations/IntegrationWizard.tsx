@@ -121,7 +121,7 @@ export function IntegrationWizard({ transcriptId, isOpen, onClose }: Integration
               className={`flex items-start gap-2 rounded-md px-3 py-2 text-xs ${
                 status.type === "success"
                   ? "bg-green-50 text-green-700 dark:bg-green-950/20 dark:text-green-400"
-                  : "bg-red-50 text-red-600 dark:bg-red-950/20 dark:text-red-400"
+                  : "bg-red-50 text-red-700 dark:bg-red-950/20 dark:text-red-400"
               }`}
             >
               {status.type === "success" ? (

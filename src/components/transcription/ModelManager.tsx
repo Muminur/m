@@ -136,8 +136,8 @@ function ModelCard({
           className={[
             "flex-none p-1 rounded transition-colors",
             model.isDefault
-              ? "text-yellow-400"
-              : "text-muted-foreground hover:text-yellow-400 disabled:opacity-30 disabled:cursor-not-allowed",
+              ? "text-yellow-700 dark:text-yellow-400"
+              : "text-muted-foreground hover:text-yellow-700 dark:hover:text-yellow-400 disabled:opacity-30 disabled:cursor-not-allowed",
           ].join(" ")}
         >
           <Star size={14} fill={model.isDefault ? "currentColor" : "none"} strokeWidth={1.5} />
@@ -163,7 +163,7 @@ function ModelCard({
             </p>
           </div>
         ) : model.isDownloaded ? (
-          <div className="flex items-center gap-1.5 text-xs text-green-500">
+          <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-500">
             <CheckCircle size={12} strokeWidth={2} />
             <span>{t("models.downloaded")}</span>
           </div>

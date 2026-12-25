@@ -256,13 +256,13 @@ export function RecordingPanel() {
 
         {/* Recording indicator */}
         {isRecording && (
-          <div className="flex items-center justify-center gap-2 text-red-500 text-sm">
+          <div className="flex items-center justify-center gap-2 text-red-600 dark:text-red-500 text-sm">
             <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
             {t("recording.in_progress")}
           </div>
         )}
         {isPaused && (
-          <div className="flex items-center justify-center gap-2 text-yellow-500 text-sm">
+          <div className="flex items-center justify-center gap-2 text-yellow-700 dark:text-yellow-500 text-sm">
             <span className="w-2 h-2 rounded-full bg-yellow-500" />
             {t("recording.paused")}
           </div>

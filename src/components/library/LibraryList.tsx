@@ -259,7 +259,10 @@ function TranscriptRow({
             </Link>
           )}
           {transcript.isStarred && (
-            <Star size={12} className="text-yellow-500 flex-none fill-current" />
+            <Star
+              size={12}
+              className="text-amber-700 dark:text-yellow-500 flex-none fill-current"
+            />
           )}
         </div>
         <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
@@ -315,7 +318,9 @@ function TranscriptRow({
               type="button"
               onClick={() => void onStar(transcript.id)}
               className={`rounded p-1.5 hover:bg-accent ${
-                transcript.isStarred ? "text-yellow-500" : "text-muted-foreground"
+                transcript.isStarred
+                  ? "text-amber-700 dark:text-yellow-500"
+                  : "text-muted-foreground"
               }`}
               title={t(transcript.isStarred ? "library.unstar" : "library.star")}
               aria-label={t(transcript.isStarred ? "library.unstar_named" : "library.star_named", {

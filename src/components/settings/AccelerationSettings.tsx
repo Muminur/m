@@ -96,7 +96,7 @@ export function AccelerationSettings() {
       </div>
 
       {current === "metal" && metalAvailable === false && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
+        <p className="text-xs text-amber-700 dark:text-amber-400">
           {t("acceleration.metal_fallback")}
         </p>
       )}

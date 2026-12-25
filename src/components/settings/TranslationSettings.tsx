@@ -150,7 +150,7 @@ export function TranslationSettings() {
                       />
                     </div>
                   ) : m.isDownloaded ? (
-                    <div className="flex items-center gap-1.5 text-xs text-green-500">
+                    <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-500">
                       <CheckCircle size={12} strokeWidth={2} />
                       <span>{t("models.downloaded")}</span>
                     </div>

@@ -114,7 +114,7 @@ export function ApiKeySettings() {
             <div className="flex items-center gap-2">
               <label className="text-sm font-medium">{provider.label}</label>
               {keyStatus[provider.service] && (
-                <span className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                <span className="flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
                   <Check className="h-3 w-3" />
                   {t("api_keys.configured")}
                 </span>
@@ -157,7 +157,7 @@ export function ApiKeySettings() {
                   className="rounded-md border border-border px-2 py-1.5 text-sm hover:bg-red-50 dark:hover:bg-red-950/20"
                   aria-label={t("api_keys.delete_named", { provider: provider.label })}
                 >
-                  <Trash2 className="h-4 w-4 text-red-500" />
+                  <Trash2 className="h-4 w-4 text-red-700 dark:text-red-500" />
                 </button>
               )}
             </div>

@@ -88,7 +88,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-pause-btn"
               onClick={() => pauseJob(job.id)}
               title={t("batch.pause_job")}
-              className="p-1.5 rounded-md hover:bg-accent transition-colors text-yellow-600"
+              className="p-1.5 rounded-md hover:bg-accent transition-colors text-amber-700 dark:text-yellow-600"
             >
               <Pause size={14} />
             </button>
@@ -150,7 +150,10 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
             className="flex items-center gap-2 text-xs"
           >
             {item.status === "Running" && (
-              <Loader2 size={11} className="animate-spin text-blue-500 flex-shrink-0" />
+              <Loader2
+                size={11}
+                className="animate-spin text-blue-600 dark:text-blue-500 flex-shrink-0"
+              />
             )}
             {item.status !== "Running" && (
               <span

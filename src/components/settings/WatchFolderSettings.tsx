@@ -258,7 +258,7 @@ export function WatchFolderSettings() {
               </div>
 
               {folder.enabled && unwatched.includes(folder.path) && (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
+                <p className="text-xs text-amber-700 dark:text-amber-400">
                   <span className="font-medium">{t("watch_folders.not_watching")}</span>
                   {": "}
                   <span>{t("watch_folders.not_watching_hint")}</span>
@@ -326,7 +326,7 @@ export function WatchFolderSettings() {
                     </select>
                     {folder.modelId &&
                       !downloadedModels.some((model) => model.id === folder.modelId) && (
-                        <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                        <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
                           {t("watch_folders.model_unavailable_warning")}
                         </p>
                       )}

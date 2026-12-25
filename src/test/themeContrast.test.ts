@@ -1,15 +1,21 @@
-// Text has to stay readable on whatever is behind it (WCAG AA, 4.5:1). Colour
-// values come from the stylesheet and Tailwind's palette, and the pairs from the
-// components the app renders, so a later colour change cannot slip through.
+// Text has to stay readable on whatever is behind it (WCAG AA, 4.5:1), in both
+// themes. Colour values come from the stylesheet and Tailwind's palette, and the
+// pairs from the components the app renders, so a later colour change cannot
+// slip through. Every colour a component gives to text or to an icon is held to
+// the same 4.5:1; nothing here is large enough to be allowed less.
 import { compile } from "tailwindcss";
 import tailwindCss from "tailwindcss/index.css?raw";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import stylesheet from "@/styles/globals.css?raw";
 import { mountedSources } from "./mountedSources";
 
 type Theme = "light" | "dark";
 type Rgb = number[];
+/** Background utilities, listed from the opaque one upwards. */
+type Surface = string[];
 
+const THEMES: Theme[] = ["light", "dark"];
 const AA = 4.5;
 const PAGE = "bg-background";
 
@@ -84,7 +90,7 @@ function luminance(rgb: Rgb) {
 }
 
 /** Contrast of `text` on `backgrounds`, listed from the opaque one upwards. */
-function contrast(theme: Theme, text: string, backgrounds: string[]) {
+function contrast(theme: Theme, text: string, backgrounds: Surface) {
   const background = backgrounds.reduce((under, bg) => over(under, paint(theme, bg)), [0, 0, 0]);
   const [high, low] = [over(background, paint(theme, text)), background]
     .map(luminance)
@@ -100,7 +106,7 @@ describe("destructive and error text", () => {
     [PAGE, "bg-destructive/10"], // an error box
     [PAGE, "bg-accent", "bg-destructive/10"], // a hovered delete button in that row
   ];
-  const cases = (["light", "dark"] as const).flatMap((theme) =>
+  const cases = THEMES.flatMap((theme) =>
     surfaces.map((layers) => ({ theme, layers, on: layers.join(" + ") }))
   );
 
@@ -108,16 +114,18 @@ describe("destructive and error text", () => {
     expect(contrast(theme, "text-destructive", layers)).toBeGreaterThanOrEqual(AA);
   });
 
-  // The ratios these buttons had before the text colour was split off.
-  it("leaves text on destructive buttons as readable as it was", () => {
-    const onButton = (theme: Theme) =>
-      contrast(theme, "text-destructive-foreground", ["bg-destructive"]);
-    expect(onButton("light")).toBeGreaterThanOrEqual(3.58);
-    expect(onButton("dark")).toBeGreaterThanOrEqual(9.55);
+  // The dark theme had 9.55 before the text colour was split off, and keeps it.
+  it.each([
+    ["light", AA],
+    ["dark", 9.55],
+  ] as const)("keeps text on destructive buttons readable in the %s theme", (theme, least) => {
+    expect(
+      contrast(theme, "text-destructive-foreground", ["bg-destructive"])
+    ).toBeGreaterThanOrEqual(least);
   });
 });
 
-describe("muted text and links in the dark theme", () => {
+describe.each(THEMES)("secondary text and links in the %s theme", (theme) => {
   it.each([
     ["text-muted-foreground", [PAGE]],
     ["text-muted-foreground", [PAGE, "bg-muted"]],
@@ -126,45 +134,128 @@ describe("muted text and links in the dark theme", () => {
     ["text-primary", [PAGE]],
     ["text-primary/70", [PAGE, "bg-muted"]],
   ])("%s reads on %j", (text, layers) => {
-    expect(contrast("dark", text, layers)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(theme, text, layers)).toBeGreaterThanOrEqual(AA);
   });
 });
 
-/** Colour pairs as the components set them: one class list, one element. */
-function pairsInUse() {
-  const text = /^text-(white|black|[a-z]+-\d{2,3}|[a-z-]*foreground|primary|destructive)(\/\d+)?$/;
-  const background = /^bg-(white|black|[a-z-]+?(-\d{2,3})?)(\/\d+)?$/;
-  const pairs = new Map<string, { where: string; text: string; layers: string[] }>();
+const TEXT = /^text-(white|black|[a-z]+-\d{2,3}|[a-z-]*foreground|primary|destructive)(\/\d+)?$/;
+const BACKGROUND = /^bg-(white|black|[a-z-]+?(-\d{2,3})?)(\/\d+)?$/;
+/** bg-card has no token, so Tailwind writes no rule for it. */
+const PAINTS_NOTHING = /bg-(transparent|card)$/;
+/** Components that another file puts on a surface other than the page. */
+const PUT_ON: Record<string, string> = {
+  "components/common/Sidebar.tsx": "bg-sidebar-bg", // Layout.tsx: the <aside>
+};
+
+/** The class that wins in `theme`, at rest or hovered. */
+function winner(theme: Theme, state: "" | "hover:", classes: string[], pattern: RegExp) {
+  const prefixes = theme === "dark" ? [`dark:${state}`, state, "dark:", ""] : [state, ""];
+  return prefixes
+    .map((prefix) =>
+      classes.find((c) => c.startsWith(prefix) && pattern.test(c.slice(prefix.length)))
+    )
+    .find(Boolean);
+}
+
+function background(theme: Theme, state: "" | "hover:", classes: string[]) {
+  const found = winner(theme, state, classes, BACKGROUND);
+  return found && !PAINTS_NOTHING.test(found) ? found : undefined;
+}
+
+const words = (text: string) => text.split(/\s+/).filter(Boolean);
+
+/** Every string written inside an element's className, each as a class list. */
+function classLists(node: ts.Node, found: string[][] = []): string[][] {
+  if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) found.push(words(node.text));
+  else ts.forEachChild(node, (child) => void classLists(child, found));
+  return found;
+}
+
+/** `bg` laid over what is around it; an opaque one hides all of that. */
+const onto = (around: Surface[], bg: string): Surface[] =>
+  bg.includes("/") ? around.map((under) => [...under, bg]) : [[PAGE, bg]];
+
+const distinct = (surfaces: Surface[]) => [
+  ...new Map(surfaces.map((layers) => [layers.join(" "), layers])).values(),
+];
+
+/**
+ * Colour pairs in use in `theme`: a text colour with the background of its own
+ * element or, failing that, of the elements around it.
+ */
+function pairsInUse(theme: Theme) {
+  const pairs = new Map<string, { where: string; text: string; layers: Surface; on: string }>();
 
   for (const [path, source] of Object.entries(mountedSources())) {
     if (!path.endsWith(".tsx")) continue;
-    for (const [, list] of source.matchAll(/["'`]([^"'`\n]*)["'`]/g)) {
-      const classes = list.split(/\s+/);
-      const hovers = classes.some((c) => /^(dark:)?hover:bg-/.test(c));
-      for (const state of hovers ? ["", "hover:"] : [""]) {
-        // The class that wins in the dark theme, at rest or hovered.
-        const winner = (pattern: RegExp) =>
-          [`dark:${state}`, state, "dark:", ""]
-            .map((prefix) =>
-              classes.find((c) => c.startsWith(prefix) && pattern.test(c.slice(prefix.length)))
-            )
-            .find(Boolean);
-        const fg = winner(text);
-        const bg = winner(background);
-        // Without its own background, palette text sits on the page. (Theme
-        // tokens on their surfaces are covered above.)
-        if (!fg || (!bg && !/-\d{2,3}/.test(fg))) continue;
-        const where = path.replace("/src/", "");
-        const layers = bg ? [PAGE, bg] : [PAGE];
-        pairs.set(`${where} ${fg} ${bg}`, { where, text: fg, layers });
+    const where = path.replace("/src/", "");
+    const base: Surface[] = [[PUT_ON[where] ?? PAGE]];
+
+    /** What one class list shows, at rest and hovered, inside `around`. */
+    function check(classes: string[], around: Surface[]) {
+      const hovers = classes.some((c) => /^(dark:)?hover:(bg|text)-/.test(c));
+      for (const state of hovers ? (["", "hover:"] as const) : ([""] as const)) {
+        const text = winner(theme, state, classes, TEXT);
+        if (!text) continue;
+        const bg = background(theme, state, classes);
+        for (const layers of bg ? onto(around, bg) : around) {
+          const on = layers.join(" + ");
+          pairs.set(`${where} ${text} ${on}`, { where, text, layers, on });
+        }
       }
     }
+
+    function walk(node: ts.Node, around: Surface[]) {
+      // A class list kept outside the markup, such as a table of badge styles.
+      if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) {
+        check(words(node.text), base);
+      }
+      const element = ts.isJsxElement(node)
+        ? node.openingElement
+        : ts.isJsxSelfClosingElement(node)
+          ? node
+          : undefined;
+      if (!element) {
+        ts.forEachChild(node, (child) => walk(child, around));
+        return;
+      }
+
+      const attributes = element.attributes.properties;
+      const className = attributes.find(
+        (a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === "className"
+      );
+      const lists = className ? classLists(className) : [];
+      const backgrounds = (classes: string[]) =>
+        (["", "hover:"] as const).flatMap((state) => background(theme, state, classes) ?? []);
+      const laid = (bgs: string[]) =>
+        distinct([...around, ...bgs.flatMap((bg) => onto(around, bg))]);
+      // A colour can be written apart from the background it sits on, as in
+      // `text-x ${on ? "bg-y" : ""}`.
+      const shared = lists
+        .filter((classes) => !winner(theme, "", classes, TEXT))
+        .flatMap(backgrounds);
+      for (const classes of lists) {
+        check(classes, backgrounds(classes).length > 0 ? around : laid(shared));
+      }
+
+      // A plain background replaces what is around; conditional ones add to it.
+      const own = lists.flatMap(backgrounds);
+      const replaces = lists.length === 1 && !!background(theme, "", lists[0]);
+      const inside = replaces ? distinct(own.flatMap((bg) => onto(around, bg))) : laid(own);
+
+      for (const attribute of attributes) {
+        if (attribute !== className) walk(attribute, inside);
+      }
+      if (ts.isJsxElement(node)) node.children.forEach((child) => walk(child, inside));
+    }
+
+    walk(ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX), base);
   }
-  return [...pairs.values()].map((pair) => ({ ...pair, on: pair.layers.at(-1) }));
+  return [...pairs.values()];
 }
 
-describe("colours set by components, in the dark theme", () => {
-  const pairs = pairsInUse();
+describe.each(THEMES)("colours set by components, in the %s theme", (theme) => {
+  const pairs = pairsInUse(theme);
 
   it("looks at the mounted components only", () => {
     const files = Object.keys(mountedSources());
@@ -177,8 +268,21 @@ describe("colours set by components, in the dark theme", () => {
     expect(pairs.length).toBeGreaterThan(30);
   });
 
+  it("sees text that takes its background from an element around it", () => {
+    const seen = (file: string, text: string, ...layers: Surface) =>
+      expect(pairs).toContainEqual(
+        expect.objectContaining({ where: `components/${file}`, text, layers })
+      );
+
+    seen("common/Sidebar.tsx", "text-muted-foreground", "bg-sidebar-bg");
+    // The row of the open transcript.
+    seen("library/LibraryList.tsx", "text-muted-foreground", PAGE, "bg-accent");
+    // The floating recorder's pill, over a transparent window.
+    seen("recording/FloatingRecorder.tsx", "text-red-300", PAGE, "bg-neutral-900/80");
+  });
+
   it.each(pairs)("$where: $text reads on $on", ({ text, layers }) => {
-    expect(contrast("dark", text, layers)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(theme, text, layers)).toBeGreaterThanOrEqual(AA);
   });
 });
 
