@@ -35,19 +35,19 @@ pub async fn get_app_version(app: AppHandle) -> Result<String, AppError> {
 }
 
 fn updater_probe_url(version: &str) -> Option<String> {
-    let target = if cfg!(target_os = "macos") {
-        "darwin"
-    } else if cfg!(target_os = "windows") {
-        "windows"
-    } else {
-        return None;
-    };
+    updater_probe_url_for(std::env::consts::OS, std::env::consts::ARCH, version)
+}
 
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "aarch64",
-        "x86_64" => "x86_64",
+/// `None` if no updates are published for this system and CPU type.
+fn updater_probe_url_for(os: &str, arch: &str, version: &str) -> Option<String> {
+    let target = match os {
+        "macos" => "darwin",
+        "windows" => "windows",
         _ => return None,
     };
+    if !matches!(arch, "aarch64" | "x86_64") {
+        return None;
+    }
 
     Some(format!("{UPDATER_ENDPOINT}/{target}/{arch}/{version}"))
 }
@@ -86,13 +86,14 @@ fn ensure_updater_network_allowed(network: &NetworkGuard) -> Result<(), AppError
 /// application error. The probe keeps those expected responses out of the
 /// updater's error logs while the Worker fix rolls out.
 async fn updater_payload_available(
-    app: &AppHandle,
+    probe_url: Option<String>,
     network: &NetworkGuard,
 ) -> Result<bool, AppError> {
-    let version = app.package_info().version.to_string();
-    let Some(url) = updater_probe_url(&version) else {
-        return Ok(false);
-    };
+    // Nothing is asked in this case, so it must not pass for "no update".
+    let url = probe_url.ok_or_else(|| AppError::NetworkError {
+        code: NetworkErrorCode::ConnectionFailed,
+        message: "Updates are not available for this build of WhisperDesk".into(),
+    })?;
 
     let request = network.client().get(url).timeout(Duration::from_secs(15));
     let response = network.request(request).await?;
@@ -111,13 +112,15 @@ async fn updater_payload_available(
 
 /// Check whether an update is available.
 ///
-/// Returns `Some(UpdateInfo)` when a newer version exists, `None` when up to date.
+/// Returns `Some(UpdateInfo)` when a newer version exists, `None` when up to date
+/// and an error where no updates are published for this build.
 #[command]
 pub async fn check_for_update(
     app: AppHandle,
     network: State<'_, Arc<NetworkGuard>>,
 ) -> Result<Option<UpdateInfo>, AppError> {
-    if !updater_payload_available(&app, network.inner()).await? {
+    let probe_url = updater_probe_url(&app.package_info().version.to_string());
+    if !updater_payload_available(probe_url, network.inner()).await? {
         return Ok(None);
     }
 
@@ -206,7 +209,8 @@ async fn do_install(app: &AppHandle, network: &NetworkGuard) -> Result<(), AppEr
     };
     ensure_not_recording(is_recording())?;
 
-    if !updater_payload_available(app, network).await? {
+    let probe_url = updater_probe_url(&app.package_info().version.to_string());
+    if !updater_payload_available(probe_url, network).await? {
         return Err(AppError::NetworkError {
             code: NetworkErrorCode::ConnectionFailed,
             message: "No update available to install".into(),
@@ -393,6 +397,60 @@ mod tests {
         assert!(ensure_updater_network_allowed(&guard).is_ok());
         guard.set_policy(NetworkPolicy::Offline);
         assert!(ensure_updater_network_allowed(&guard).is_err());
+    }
+
+    #[test]
+    fn only_published_targets_have_a_probe_url() {
+        assert_eq!(
+            updater_probe_url_for("macos", "aarch64", "1.2.3"),
+            Some(format!("{UPDATER_ENDPOINT}/darwin/aarch64/1.2.3"))
+        );
+        assert_eq!(
+            updater_probe_url_for("windows", "x86_64", "1.2.3"),
+            Some(format!("{UPDATER_ENDPOINT}/windows/x86_64/1.2.3"))
+        );
+        for (os, arch) in [("linux", "x86_64"), ("windows", "x86"), ("macos", "arm")] {
+            assert_eq!(
+                updater_probe_url_for(os, arch, "1.2.3"),
+                None,
+                "{os} {arch}"
+            );
+        }
+    }
+
+    #[test]
+    fn build_without_updates_reports_that_instead_of_up_to_date() {
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+
+        let answer = tauri::async_runtime::block_on(updater_payload_available(None, &guard));
+
+        let Err(error) = answer else {
+            panic!("expected an error, got {answer:?}");
+        };
+        let message = error.to_string();
+        assert!(
+            message.contains("not available for this build"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn network_policy_is_checked_before_the_update_probe() {
+        let guard = NetworkGuard::new(NetworkPolicy::Offline).unwrap();
+        let url = updater_probe_url_for("macos", "aarch64", "1.2.3");
+
+        let answer = tauri::async_runtime::block_on(updater_payload_available(url, &guard));
+
+        assert!(
+            matches!(
+                answer,
+                Err(AppError::NetworkError {
+                    code: NetworkErrorCode::PolicyBlocked,
+                    ..
+                })
+            ),
+            "{answer:?}"
+        );
     }
 
     #[test]
