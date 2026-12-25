@@ -111,7 +111,8 @@ function ConfirmDialog({ question }: { question: Question }) {
         <h2 id={titleId} className="text-base font-semibold">
           {title}
         </h2>
-        <p id={messageId} className="mt-2 text-sm text-muted-foreground">
+        {/* It can name a transcript, whose title may be one long word. */}
+        <p id={messageId} className="mt-2 text-sm text-muted-foreground wrap-anywhere">
           {message}
         </p>
         <div className="mt-5 flex justify-end gap-2">

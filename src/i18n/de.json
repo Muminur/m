@@ -22,6 +22,7 @@
     "load_more_failed": "Weitere Transkriptionen konnten nicht geladen werden: {{error}}",
     "delete_confirm_title": "Endgültig löschen",
     "delete_confirm_message": "Dieses Transkript endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
+    "delete_confirm_message_named": "„{{title}}“ endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
     "empty_hint_record": "Aufnahme starten",
     "sort_date": "Datum",
     "sort_title": "Titel",

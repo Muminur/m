@@ -38,7 +38,8 @@ describe("library list translations", () => {
 
   it("provides the permanent-delete question in English, Dutch, and German", () => {
     const library = (locale: typeof en) => locale.library as Record<string, string | undefined>;
-    for (const key of ["delete_confirm_title", "delete_confirm_message"]) {
+    const keys = ["delete_confirm_title", "delete_confirm_message", "delete_confirm_message_named"];
+    for (const key of keys) {
       expect(library(en)[key]).toBeTruthy();
       for (const locale of [nl, de]) {
         expect(library(locale)[key]).toBeTruthy();

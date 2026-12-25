@@ -186,6 +186,17 @@ describe("LibraryList permanent delete", () => {
   const question = () => screen.getByRole("alertdialog");
   const click = (element: Element) => act(async () => void fireEvent.click(element));
   const answer = (name: string) => click(within(question()).getByRole("button", { name }));
+  const asked = (title: string) => `Permanently delete “${title}”? This cannot be undone.`;
+
+  /** Ask to delete the one row there is, after giving it this title. */
+  async function askAbout(title: string) {
+    await act(async () =>
+      useLibraryStore.setState({
+        transcripts: [makeTranscript("1", { title, isDeleted: true })],
+      })
+    );
+    await click(screen.getByTitle("Delete permanently"));
+  }
 
   beforeEach(() => {
     deleteTranscript.mockClear();
@@ -219,9 +230,7 @@ describe("LibraryList permanent delete", () => {
     await click(remove());
 
     expect(question()).toHaveAccessibleName("Delete permanently");
-    expect(question()).toHaveAccessibleDescription(
-      "Permanently delete this transcript? This cannot be undone."
-    );
+    expect(question()).toHaveAccessibleDescription(asked("Transcript 1"));
     expect(within(question()).getByRole("button", { name: "Delete" })).toBeInTheDocument();
     expect(within(question()).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
@@ -236,6 +245,61 @@ describe("LibraryList permanent delete", () => {
 
     const names = within(question()).getAllByRole("button");
     expect(names.map((button) => button.textContent)).toEqual([cancel, confirm]);
+  });
+
+  it("names the transcript of the row that was used", async () => {
+    const rows = ["1", "2"].map((id) => makeTranscript(id, { isDeleted: true }));
+    await act(async () => useLibraryStore.setState({ transcripts: rows, total: 2 }));
+
+    await click(remove("Permanently delete Transcript 2"));
+
+    expect(question()).toHaveAccessibleDescription(asked("Transcript 2"));
+    await answer("Delete");
+    expect(deleteTranscript).toHaveBeenCalledExactlyOnceWith("2", true);
+  });
+
+  it.each([
+    ["de", "„Transcript 1“ endgültig löschen? Dies kann nicht rückgängig gemacht werden."],
+    ["nl", "“Transcript 1” definitief verwijderen? Dit kan niet ongedaan worden gemaakt."],
+  ])("names it in the app's language: %s", async (language, message) => {
+    await act(() => i18n.changeLanguage(language));
+
+    await click(remove(i18n.t("library.delete_permanently_named", { title: "Transcript 1" })));
+
+    expect(question()).toHaveAccessibleDescription(message);
+  });
+
+  // The list shows no name for such a row, so neither does the question.
+  it.each(["", "   "])("asks about “this transcript” when its title is %j", async (title) => {
+    await askAbout(title);
+
+    expect(question()).toHaveAccessibleDescription(
+      "Permanently delete this transcript? This cannot be undone."
+    );
+  });
+
+  it("shows the title as text, whatever is in it", async () => {
+    const title = '<img src="x"> & "quoted" {{title}} $t(common.delete) $& {{- title}}';
+
+    await askAbout(title);
+
+    expect(question()).toHaveAccessibleDescription(asked(title));
+    expect(question().querySelector("img")).toBeNull();
+  });
+
+  it.each<[string, string, string]>([
+    ["150 characters: whole", "a".repeat(150), "a".repeat(150)],
+    [
+      "300 characters: both ends",
+      "a".repeat(200) + "z".repeat(100),
+      `${"a".repeat(100)}…${"z".repeat(49)}`,
+    ],
+    // Two code units each, and none of them is cut in half.
+    ["300 emoji: both ends", "😀".repeat(300), `${"😀".repeat(100)}…${"😀".repeat(49)}`],
+  ])("shows a title of %s", async (_length, title, shown) => {
+    await askAbout(title);
+
+    expect(question()).toHaveAccessibleDescription(asked(shown));
   });
 
   it("deletes once, and only after a yes", async () => {

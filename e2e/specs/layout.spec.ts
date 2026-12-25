@@ -184,3 +184,58 @@ for (const [language, justNow] of [
     });
   }
 }
+
+// The delete question names the transcript, so its title decides how big it is.
+const LONG_TITLES = [
+  "Notes from the planning meeting about the next quarter ".repeat(6).slice(0, 300),
+  "Donaudampfschifffahrtsgesellschaft".repeat(9).slice(0, 300),
+];
+
+for (const [window, size] of [
+  ["the window as it opens", OPENING],
+  ["the smallest window", SMALLEST],
+] as const) {
+  for (const { font, change, css } of FONTS) {
+    test(`the delete question holds long titles in ${window} with ${font}`, async ({
+      page,
+      tauri,
+    }) => {
+      await page.setViewportSize(size);
+      // German has the longest words around the title.
+      tauri.data.settings.language = "de";
+      tauri.data.transcripts = LONG_TITLES.map((title, index) =>
+        transcript(`long-${index}`, { title, isDeleted: true, createdAt: 2_000 - index })
+      );
+      await page.goto("/library?filter=trash");
+      const heading = page.getByRole("heading", { name: "Bibliothek" });
+      await expect(page.getByRole("listitem")).toHaveCount(LONG_TITLES.length);
+      const asItComes = await oneLineWidth(heading);
+      if (css) await page.addStyleTag({ content: css });
+      expect(Math.sign((await oneLineWidth(heading)) - asItComes)).toBe(change);
+
+      for (const [index, title] of LONG_TITLES.entries()) {
+        await page.getByRole("listitem").nth(index).getByTitle("Endgültig löschen").click();
+        const question = page.getByRole("alertdialog");
+        await expect(question).toContainText(title.slice(0, 100));
+
+        // All of it in the window, and no word sticking out of its side.
+        await expect(question).toBeInViewport({ ratio: 1 });
+        const panel = (await question.boundingBox())!;
+        expect(panel.width).toBeLessThanOrEqual(384);
+        expect(await whole(question.locator("p"))).toBe(true);
+        for (const name of ["Abbrechen", "Löschen"]) {
+          const button = question.getByRole("button", { name, exact: true });
+          await expect(button).toBeInViewport({ ratio: 1 });
+          // Neither covered nor pushed off: a click would land on it.
+          await button.click({ trial: true });
+          const box = (await button.boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(panel.x);
+          expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width);
+        }
+        await question.getByRole("button", { name: "Abbrechen" }).click();
+        await expect(question).toBeHidden();
+      }
+      expect(tauri.callsTo("permanently_delete_transcript")).toEqual([]);
+    });
+  }
+}

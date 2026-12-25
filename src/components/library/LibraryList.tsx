@@ -20,6 +20,18 @@ import type { Transcript, TranscriptFilter, TranscriptSort } from "@/lib/types";
 import { confirmDestructive } from "@/lib/confirmDestructive";
 import { formatDuration } from "@/lib/formatDuration";
 
+/**
+ * A title as the delete question shows it. A very long one keeps both its ends:
+ * the question stays short enough for its buttons to stay on screen, and titles
+ * that begin alike can still be told apart.
+ */
+function titleInQuestion(title: string): string {
+  // By code point, so that no character is cut in half.
+  const characters = [...title];
+  if (characters.length <= 150) return title;
+  return `${characters.slice(0, 100).join("")}…${characters.slice(-49).join("")}`;
+}
+
 export function LibraryList() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
@@ -71,11 +83,14 @@ export function LibraryList() {
   // A double click must not put the question twice.
   const isAskingRef = useRef(false);
   const handlePermanentDelete = useCallback(
-    async (transcriptId: string) => {
+    async ({ id: transcriptId, title }: Transcript) => {
       if (isAskingRef.current) return;
       isAskingRef.current = true;
+      // The question covers the list, so it names the row it was asked from.
       const isConfirmed = await confirmDestructive(
-        t("library.delete_confirm_message"),
+        title.trim()
+          ? t("library.delete_confirm_message_named", { title: titleInQuestion(title) })
+          : t("library.delete_confirm_message"),
         t("library.delete_confirm_title"),
         { confirm: t("common.delete"), cancel: t("common.cancel") }
       );
@@ -248,7 +263,7 @@ function TranscriptRow({
   onStar: (id: string) => Promise<void>;
   onTrash: (id: string) => Promise<void>;
   onRestore: (id: string) => Promise<void>;
-  onPermanentDelete: (id: string) => void;
+  onPermanentDelete: (transcript: Transcript) => void;
 }) {
   const { t, i18n } = useTranslation();
   const dateLocale = DATE_LOCALES[i18n.language?.split("-")[0] as keyof typeof DATE_LOCALES];
@@ -332,7 +347,7 @@ function TranscriptRow({
             </button>
             <button
               type="button"
-              onClick={() => onPermanentDelete(transcript.id)}
+              onClick={() => onPermanentDelete(transcript)}
               className="rounded p-1.5 text-destructive hover:bg-destructive/10"
               title={t("library.delete_permanently")}
               aria-label={t("library.delete_permanently_named", { title: transcript.title })}

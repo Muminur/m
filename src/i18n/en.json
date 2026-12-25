@@ -22,6 +22,7 @@
     "load_more_failed": "Could not load more transcripts: {{error}}",
     "delete_confirm_title": "Delete permanently",
     "delete_confirm_message": "Permanently delete this transcript? This cannot be undone.",
+    "delete_confirm_message_named": "Permanently delete “{{title}}”? This cannot be undone.",
     "empty_hint_record": "Start a recording",
     "sort_date": "Date",
     "sort_title": "Title",

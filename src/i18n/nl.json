@@ -22,6 +22,7 @@
     "load_more_failed": "Laden van meer transcripties mislukt: {{error}}",
     "delete_confirm_title": "Definitief verwijderen",
     "delete_confirm_message": "Dit transcript definitief verwijderen? Dit kan niet ongedaan worden gemaakt.",
+    "delete_confirm_message_named": "“{{title}}” definitief verwijderen? Dit kan niet ongedaan worden gemaakt.",
     "empty_hint_record": "Start een opname",
     "sort_date": "Datum",
     "sort_title": "Titel",

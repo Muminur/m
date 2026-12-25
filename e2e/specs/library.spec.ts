@@ -69,7 +69,7 @@ const QUESTIONS = [
     language: "en",
     remove: "Permanently delete Memo",
     title: "Delete permanently",
-    message: "Permanently delete this transcript? This cannot be undone.",
+    message: "Permanently delete “Memo”? This cannot be undone.",
     confirm: "Delete",
     cancel: "Cancel",
   },
@@ -77,7 +77,7 @@ const QUESTIONS = [
     language: "de",
     remove: "Memo endgültig löschen",
     title: "Endgültig löschen",
-    message: "Dieses Transkript endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
+    message: "„Memo“ endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
     confirm: "Löschen",
     cancel: "Abbrechen",
   },
@@ -145,6 +145,39 @@ for (const words of QUESTIONS) {
       await expect(rows(page)).toContainText(["Memo"]);
       expect(tauri.callsTo("permanently_delete_transcript")).toEqual([]);
     });
+  });
+}
+
+// The question covers the list, so it has to say which row it was asked from.
+for (const [language, remove, message] of [
+  ["en", "Permanently delete Note", "Permanently delete “Note”? This cannot be undone."],
+  [
+    "de",
+    "Note endgültig löschen",
+    "„Note“ endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
+  ],
+  [
+    "nl",
+    "Note definitief verwijderen",
+    "“Note” definitief verwijderen? Dit kan niet ongedaan worden gemaakt.",
+  ],
+]) {
+  test(`the delete question names the second row, in ${language}`, async ({ page, tauri }) => {
+    tauri.data.settings.language = language;
+    tauri.data.transcripts = [
+      transcript("memo", { title: "Memo", isDeleted: true, createdAt: 2_000 }),
+      transcript("note", { title: "Note", isDeleted: true, createdAt: 1_000 }),
+    ];
+    await page.goto("/library?filter=trash");
+
+    await page.getByRole("button", { name: remove }).click();
+
+    await expect(page.getByRole("alertdialog")).toHaveAccessibleDescription(message);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(rows(page)).toContainText(["Memo"]);
+    await expect(rows(page)).toHaveCount(1);
+    expect(tauri.callsTo("permanently_delete_transcript")).toEqual([{ transcriptId: "note" }]);
   });
 }
 
