@@ -120,6 +120,64 @@ describe("updateStore", () => {
     expect(store()).toMatchObject({ upToDate: false, error: "No network" });
   });
 
+  // The app checks at start, and a development build runs that twice. Whatever
+  // order the answers come in, the check started last has the say.
+  describe.each(["older", "newer"])("with two checks running, the %s answering first", (first) => {
+    type Call = ReturnType<typeof pending>;
+
+    /** Whether the store was still checking after the first answer. */
+    async function overlap(older: (call: Call) => void, newer: (call: Call) => void) {
+      const olderCall = pending();
+      const olderCheck = store().checkForUpdate();
+      const newerCall = pending();
+      const newerCheck = store().checkForUpdate();
+      const answers = [
+        async () => {
+          older(olderCall);
+          await olderCheck;
+        },
+        async () => {
+          newer(newerCall);
+          await newerCheck;
+        },
+      ];
+      if (first === "newer") answers.reverse();
+
+      await answers[0]();
+      const stillChecking = store().checking;
+      await answers[1]();
+      return stillChecking;
+    }
+
+    it("shows no error beside 'up to date' when only the older one failed", async () => {
+      const stillChecking = await overlap(
+        (call) => call.reject(failure),
+        (call) => call.resolve(null)
+      );
+
+      expect(stillChecking).toBe(first === "older");
+      expect(store()).toMatchObject({ checking: false, upToDate: true, error: null });
+    });
+
+    it("is not up to date when the newer one failed", async () => {
+      await overlap(
+        (call) => call.resolve(null),
+        (call) => call.reject(failure)
+      );
+
+      expect(store()).toMatchObject({ checking: false, upToDate: false, error: "No network" });
+    });
+
+    it("goes by the newer one when they disagree about an update", async () => {
+      await overlap(
+        (call) => call.resolve({ version: "10.0.0" }),
+        (call) => call.resolve(null)
+      );
+
+      expect(store()).toMatchObject({ update: null, upToDate: true });
+    });
+  });
+
   it("is installing until the install command returns", async () => {
     const answer = pending();
 
