@@ -1,9 +1,31 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test, transcript } from "../fixtures/tauri";
 
 const rows = (page: Page) => page.getByRole("listitem");
 const titles = (page: Page) => rows(page).getByRole("link");
 const sidebar = (page: Page) => page.locator("aside");
+
+/** Drags the right edge of the list's pane `by` pixels. */
+async function dragListEdge(page: Page, by: number) {
+  const edge = (await page.locator(".cursor-col-resize").nth(1).boundingBox())!;
+  const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + by, y);
+  await page.mouse.up();
+}
+
+type Box = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
+
+/** The middle of what two boxes share, unless that is too little to aim at. */
+function shared(a: Box, b: Box) {
+  const left = Math.max(a.x, b.x);
+  const right = Math.min(a.x + a.width, b.x + b.width);
+  const top = Math.max(a.y, b.y);
+  const bottom = Math.min(a.y + a.height, b.y + b.height);
+  if (right - left < 4 || bottom - top < 4) return undefined;
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+}
 
 test("lists transcripts newest first and sorts by title", async ({ page, tauri }) => {
   tauri.data.transcripts = [
@@ -295,6 +317,84 @@ test("no double click on the delete question selects any text", async ({ page, t
   // A double click of its own selects a word as ever.
   await page.getByText("Select a transcript to view").dblclick();
   expect(await selected()).not.toBe("");
+});
+
+// The click that answers closes the question, so the second one of a double click
+// lands on the page behind, on whatever is under the button. A row's own control
+// is put there first.
+for (const [answer, behind, name, deleted] of [
+  ["Cancel", "bin", /^Permanently delete /, []],
+  ["Delete", "bin", /^Permanently delete /, [{ transcriptId: "row-1" }]],
+  ["Cancel", "restore button", /^Restore /, []],
+  ["Delete", "restore button", /^Restore /, [{ transcriptId: "row-1" }]],
+] as const) {
+  test(`a double click on ${answer} leaves the ${behind} behind it alone`, async ({
+    page,
+    tauri,
+  }) => {
+    tauri.data.transcripts = Array.from({ length: 8 }, (_, i) =>
+      transcript(`row-${i + 1}`, { title: `Row ${i + 1}`, isDeleted: true, createdAt: 8_000 - i })
+    );
+    // The smallest window the app allows.
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.goto("/library?filter=trash");
+    const question = page.getByRole("alertdialog");
+    const button = question.getByRole("button", { name: answer });
+    const ask = page.getByRole("button", { name: "Permanently delete Row 1" });
+    const controls = rows(page).getByRole("button", { name });
+
+    await ask.click();
+    const aim = (await button.boundingBox())!;
+    await page.keyboard.press("Escape");
+    const first = (await controls.first().boundingBox())!;
+    await dragListEdge(page, aim.x + aim.width / 2 - (first.x + first.width / 2));
+    const boxes = await Promise.all(
+      (await controls.all()).map(async (control) => (await control.boundingBox())!)
+    );
+    await ask.click();
+    const over = (await button.boundingBox())!;
+    const spot = boxes.map((box) => shared(box, over)).find(Boolean);
+    expect(spot, `a ${behind} lies behind the ${answer} button`).toBeDefined();
+    const { x, y } = spot!;
+
+    await button.dblclick({ position: { x: x - over.x, y: y - over.y } });
+
+    await expect(question).toBeHidden();
+    await expect(rows(page)).toHaveCount(8 - deleted.length);
+    expect(tauri.callsTo("permanently_delete_transcript")).toEqual(deleted);
+    expect(tauri.callsTo("restore_transcript")).toEqual([]);
+    // There was still one there for the second click to land on.
+    const under = await page.evaluate(
+      ([px, py]) =>
+        document.elementFromPoint(px, py)?.closest("button")?.getAttribute("aria-label"),
+      [x, y]
+    );
+    expect(under).toMatch(name);
+    // Nor did that click move the focus from where the answer put it.
+    await expect(answer === "Cancel" ? ask : rows(page).locator("xpath=..")).toBeFocused();
+    // A click of its own works as ever.
+    await page.getByRole("button", { name: "Permanently delete Row 8" }).click();
+    await expect(question).toHaveAccessibleDescription(/Row 8/);
+  });
+}
+
+test("a double click around the delete question follows no link behind it", async ({
+  page,
+  tauri,
+}) => {
+  tauri.data.transcripts = [transcript("memo", { title: "Memo", isDeleted: true })];
+  await page.goto("/library?filter=trash");
+  const link = (await sidebar(page).getByRole("link", { name: "Settings" }).boundingBox())!;
+  const [x, y] = [link.x + link.width / 2, link.y + link.height / 2];
+  await page.getByRole("button", { name: "Permanently delete Memo" }).click();
+
+  await page.mouse.dblclick(x, y);
+
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await expect(page).toHaveURL(/\/library\?filter=trash$/);
+  // A click of its own follows it.
+  await page.mouse.click(x, y);
+  await expect(page).toHaveURL(/\/settings/);
 });
 
 test("after a delete the focus stays in the list", async ({ page, tauri }) => {

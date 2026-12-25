@@ -83,8 +83,8 @@ function ConfirmDialog({ question }: { question: Question }) {
   }, [opener, answer]);
 
   const answerByClick = (confirmed: boolean, { detail }: { detail: number }) => {
-    // The click a key makes has no count, and no second press to follow it.
-    if (detail > 0) keepDoubleClickFromSelecting();
+    // The click a key makes has no count, and no second one to follow it.
+    if (detail > 0) ignoreRestOfClickRun();
     answer(confirmed);
   };
 
@@ -165,18 +165,27 @@ function ignoreRepeats(key: string) {
   window.addEventListener("blur", stop);
 }
 
+/** What the mouse sends with the count of the run of clicks it belongs to. */
+const COUNTED_EVENTS = ["mousedown", "mouseup", "click", "dblclick"] as const;
+
 /**
- * Call when a click answers. It may be the first of a double click, whose second
- * press lands on the page behind and would select a word there. Until a press
- * that starts a click of its own, no press selects anything.
+ * Call when a click answers. It may be the first of a double click, and the rest
+ * of that run lands on the page behind, on whatever is under the pointer: another
+ * row's bin, a link, a word. Until a press that starts a run of its own, the
+ * page hears none of it and none of it does what it would by default: no control
+ * is worked, no link followed, nothing selected and the focus is not moved.
  */
-function keepDoubleClickFromSelecting() {
-  const handlePress = (event: MouseEvent) => {
+function ignoreRestOfClickRun() {
+  const handle = (event: MouseEvent) => {
     // The count of clicks in this run of them: 1 starts a new run.
-    if (event.detail > 1) event.preventDefault();
-    else window.removeEventListener("mousedown", handlePress, true);
+    if (event.detail > 1) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (event.type === "mousedown") {
+      COUNTED_EVENTS.forEach((type) => window.removeEventListener(type, handle, true));
+    }
   };
-  window.addEventListener("mousedown", handlePress, true);
+  COUNTED_EVENTS.forEach((type) => window.addEventListener(type, handle, true));
 }
 
 /**
@@ -213,11 +222,13 @@ function rememberFocus(opener: Element | null): () => void {
     if (!opener.isConnected) return focusAround();
     opener.focus();
 
-    // Watch for the control leaving, until the user turns to something else.
+    // Watch for the control leaving, until the user turns to something else: the
+    // focus moves, or the mouse is pressed. Not heard as a pointer event, which
+    // has no count: the later presses of a double click would pass for turning.
     const stop = () => {
       watcher.disconnect();
       document.removeEventListener("focusin", handleTurn, true);
-      document.removeEventListener("pointerdown", handleTurn, true);
+      document.removeEventListener("mousedown", handleTurn, true);
     };
     const handleTurn = (event: Event) => {
       if (event.target !== opener) stop();
@@ -230,6 +241,6 @@ function rememberFocus(opener: Element | null): () => void {
     });
     watcher.observe(document.body, { childList: true, subtree: true });
     document.addEventListener("focusin", handleTurn, true);
-    document.addEventListener("pointerdown", handleTurn, true);
+    document.addEventListener("mousedown", handleTurn, true);
   };
 }

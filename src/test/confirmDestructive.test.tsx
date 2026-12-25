@@ -120,27 +120,63 @@ describe("confirmDestructive", () => {
   });
 
   // And the one that answers does nothing more. Its first click closes the
-  // question, so its second press lands on the page, where it would select a word.
+  // question, so the rest of that run of clicks lands on the page behind, on
+  // whatever is under the pointer: another row's bin, a link, a word.
   describe("a double click that answered", () => {
-    /** False when the press's default, selecting text, was called off. */
-    const press = (detail: number) => fireEvent.mouseDown(document.body, { detail });
+    /** A control behind the question, one that would ask another. */
+    const behind = () => screen.getByRole("button", { name: "Delete b" });
+    /**
+     * A press and release with their count, as the mouse sends them. False for
+     * each whose default, such as selecting text, was called off.
+     */
+    const press = (detail: number, on: Element = document.body) => [
+      fireEvent.mouseDown(on, { detail }),
+      fireEvent.mouseUp(on, { detail }),
+      fireEvent.click(on, { detail }),
+      ...(detail === 2 ? [fireEvent.dblClick(on, { detail })] : []),
+    ];
 
     it.each<[string, () => HTMLElement]>([
       ["Cancel", () => button("Keep")],
       ["the confirming button", () => button("Wipe")],
       ["the page around it", outside],
-    ])("selects nothing with its later presses, after a click on %s", async (_on, target) => {
-      const { user } = await open();
-      const remove = vi.spyOn(window, "removeEventListener");
+    ])("does nothing with its later clicks, after one on %s", async (_on, target) => {
+      const { user } = await open(["a", "b"]);
+      const control = behind();
+      const heard = vi.fn((event: Event) => event.type);
+      ["mousedown", "mouseup", "click", "dblclick"].forEach((type) =>
+        control.addEventListener(type, heard)
+      );
 
       await user.click(target());
 
-      expect([press(2), press(3)]).toEqual([false, false]);
-      // A press of its own is left alone, and nothing is listening after it.
-      expect(press(1)).toBe(true);
-      expect(remove).toHaveBeenCalledWith("mousedown", expect.any(Function), true);
-      expect(press(2)).toBe(true);
-      remove.mockRestore();
+      expect([...press(2, control), ...press(3, control)]).not.toContain(true);
+      expect(heard).not.toHaveBeenCalled();
+      isClosed();
+
+      // A click of its own works, and nothing is held back after it.
+      expect(press(1, control)).toEqual([true, true, true]);
+      expect(heard.mock.results.map((call) => call.value)).toEqual([
+        "mousedown",
+        "mouseup",
+        "click",
+      ]);
+      expect(dialog()).toBeInTheDocument();
+      expect(press(2)).toEqual([true, true, true, true]);
+    });
+
+    // A key's click has no count, and no second one follows it.
+    it.each<[string, string]>([
+      ["Escape", "{Escape}"],
+      ["Enter on Cancel", "{Enter}"],
+      ["Space on Cancel", " "],
+    ])("holds nothing back after %s", async (_way, keys) => {
+      const { user } = await open(["a", "b"]);
+      await user.keyboard(keys);
+      isClosed();
+
+      expect(press(2, behind())).toEqual([true, true, true, true]);
+      expect(dialog()).toBeInTheDocument();
     });
   });
 
@@ -328,10 +364,12 @@ describe("confirmDestructive", () => {
       const remove = vi.spyOn(window, "removeEventListener");
       const captures = (options: unknown) =>
         options === true || !!(options as AddEventListenerOptions | undefined)?.capture;
-      /** The key and focus listeners added since, and not taken away again. */
+      /** The key, focus and mouse listeners added since, and not taken away again. */
       const left = () =>
         add.mock.calls
-          .filter(([type]) => ["keydown", "keyup", "blur"].includes(type))
+          .filter(([type]) =>
+            ["keydown", "keyup", "blur", "mousedown", "mouseup", "click", "dblclick"].includes(type)
+          )
           .filter(
             ([type, listener, options]) =>
               !remove.mock.calls.some(
@@ -355,10 +393,13 @@ describe("confirmDestructive", () => {
       fireEvent.blur(window);
       expect(left()).toEqual([]);
 
-      // With no key down there is nothing to wait for.
+      // With no key down there is no release to wait for. A click that answered
+      // may have more to come, until a press starts a run of its own.
       await user.keyboard("{/Escape}");
       await user.click(opener());
       await user.click(button("Keep"));
+      expect(left().sort()).toEqual(["click", "dblclick", "mousedown", "mouseup"]);
+      fireEvent.mouseDown(document.body, { detail: 1 });
       expect(left()).toEqual([]);
 
       add.mockRestore();
@@ -411,6 +452,31 @@ describe("confirmDestructive", () => {
       await act(async () => view.rerender(<Page rows={["b"]} />));
 
       expect(screen.getByRole("button", { name: "elsewhere" })).toHaveFocus();
+    });
+
+    // A press on something that takes no focus is turning to it all the same.
+    it("is left alone after a press on a part of the page that takes none", async () => {
+      const { user, view } = await open(["a", "b"]);
+      await user.click(button("Keep"));
+      await user.click(screen.getByRole("list", { name: "Rows" }));
+
+      await act(async () => view.rerender(<Page rows={["b"]} />));
+
+      expect(document.body).toHaveFocus();
+    });
+
+    // The second press of a double click that answered is not the user turning
+    // to anything: it is no press at all, as far as the page knows.
+    it("moves on as before after the rest of a double click", async () => {
+      const { user, view } = await open(["a", "b"]);
+      await user.click(button("Wipe"));
+      const behind = screen.getByRole("button", { name: "Delete b" });
+      fireEvent.pointerDown(behind);
+      fireEvent.mouseDown(behind, { detail: 2 });
+
+      await act(async () => view.rerender(<Page rows={["b"]} />));
+
+      expect(screen.getByRole("list", { name: "Rows" })).toHaveFocus();
     });
   });
 });
