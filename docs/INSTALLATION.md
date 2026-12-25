@@ -53,10 +53,9 @@ On macOS, open the DMG and copy WhisperDesk to Applications. If Gatekeeper block
 
 The speech engine, the offline translation engine and secure key storage are built for macOS only, so Windows does not have them. In the current source, the pages concerned say so; v1.0.2 does not.
 
-- Model downloads, the file drop area and **Transcribe** buttons, offline translation, the fields that save a key or secret, and adding a watch folder are disabled.
+- Model downloads, the file drop area and **Transcribe** buttons, offline translation, the YouTube import, the acceleration choices and saving keys or secrets are disabled. On the Integrations page only the Obsidian vault can still be set.
 - Recording works. Each recording is saved to the library without text.
-- Files found by a watch folder that is already set up are not transcribed.
-- YouTube audio download works; see [Optional YouTube import dependencies](#optional-youtube-import-dependencies).
+- Watch folders cannot be added or changed, only paused or removed, and the files they find are not transcribed.
 
 ## Downloading models
 
@@ -83,15 +82,15 @@ The model download requires external network access; an interrupted one starts o
 
 ## Optional YouTube import dependencies
 
-The **Transcribe File → Import from YouTube** control is disabled until both `yt-dlp` (2023.01.01 or newer) and `ffmpeg` are installed. On macOS with Homebrew:
+YouTube import is available on macOS only. The **Transcribe File → Import from YouTube** control stays disabled until both `yt-dlp` (2023.01.01 or newer) and `ffmpeg` are installed. With Homebrew:
 
 ```bash
 brew install yt-dlp ffmpeg
 ```
 
-On Windows, install both and put them on the `PATH`. On macOS, WhisperDesk also looks in the common Homebrew locations. These tools are optional and are not installed by the one-line app installer.
+WhisperDesk also detects compatible binaries available on `PATH` and common Homebrew locations. These tools are optional and are not installed by the one-line app installer.
 
-Paste the link of a single video (a `youtube.com` watch or Shorts link, `youtu.be`, or `music.youtube.com`). Playlist, channel, and search links, and streams that are still live, are refused. Importing needs the **Allow All** network policy. The audio is downloaded as WAV and selected on the **Transcribe File** page. On macOS, press **Transcribe** to process it. On Windows the audio cannot be transcribed; the file is kept under `imports\youtube` in WhisperDesk's data folder. A download that has not been transcribed is removed when you import again a day or more later. The download shows no percentage and has no cancel button; quitting WhisperDesk stops it.
+Paste the link of a single video (a `youtube.com` watch or Shorts link, `youtu.be`, or `music.youtube.com`). Playlist, channel, and search links, and streams that are still live, are refused. Importing needs the **Allow All** network policy. The audio is downloaded as WAV and selected on the **Transcribe File** page; press **Transcribe** to process it. A download that has not been transcribed is removed when you import again a day or more later. The download shows no percentage and has no cancel button; quitting WhisperDesk stops it.
 
 ## Updating or reinstalling
 
@@ -148,8 +147,8 @@ These notes describe the current source.
 
 If WhisperDesk cannot read or understand `settings.json` when it starts, it uses the default settings with the network policy set to **Offline**, and shows a message that names the file. Model downloads, update checks, YouTube import and DeepL do not work until you go back online: choose **Allow All** in **Settings → Network Policy** (or **Local Only**, if that is what you used).
 
-- A damaged file is moved aside as `settings.json.corrupt-<timestamp>`, so your old values are still in it.
-- A file that cannot be opened is left where it is. WhisperDesk stays offline until you change the network policy or the file can be read at a later start. Changing any setting replaces the file.
+- A damaged file is copied to `settings.json.corrupt-<timestamp>` and then replaced, so your old values are in the copy. If that fails, the message says that the old file is still in place, and changing a setting replaces it.
+- A file that cannot be opened, for example because another program is holding it, is left where it is and is used again if it can be read at a later start. If you change a setting before then, the old file is first kept as `settings.json.unreadable-<timestamp>`, and WhisperDesk stays offline until you change the network policy. If the old file can be neither copied nor moved, the change is not saved.
 - If only some values are invalid, just those are reset and a copy of the file is kept as `settings.json.invalid-<timestamp>`; an invalid network policy becomes **Offline**.
 
 Having no settings file at all, as on a first start, is not an error: the normal defaults apply, including **Allow All**.
