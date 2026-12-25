@@ -118,6 +118,7 @@ impl Default for AppSettings {
 pub enum Recovery {
     /// The file did not hold settings. It was copied to `backup` and replaced,
     /// or left in place if that failed, and the defaults are in use, offline.
+    /// Without a `backup` the first save keeps the file under a new name.
     Corrupt {
         path: PathBuf,
         backup: Option<PathBuf>,
@@ -126,23 +127,48 @@ pub enum Recovery {
     /// use, offline. The first save keeps it under a new name.
     Unreadable { path: PathBuf, reason: String },
     /// The values of `fields` were not accepted and have been reset. The
-    /// original file was copied to `backup`.
+    /// original file was copied to `backup`. Without one it was left alone,
+    /// and the first save keeps it under a new name.
     Reset {
+        path: PathBuf,
         fields: Vec<String>,
         backup: Option<PathBuf>,
     },
 }
 
-/// Whether the settings file on disk holds something this run could not read
-/// and has not replaced yet, so that the next save has to keep it.
-struct UnreadFile(AtomicBool);
+/// The labels in the names of settings files that were kept, by what was wrong
+/// with them.
+const UNREADABLE_LABEL: &str = "unreadable";
+const CORRUPT_LABEL: &str = "corrupt";
+const INVALID_LABEL: &str = "invalid";
+
+/// Whether the settings file on disk holds something this run did not accept
+/// and there is no copy of it, so that the next save has to keep it.
+struct UnreadFile {
+    /// The label to keep the file under, if the start left such a file.
+    label: Option<&'static str>,
+    /// Whether a save has kept the file since.
+    kept: AtomicBool,
+}
 
 impl UnreadFile {
     fn after(recovery: Option<&Recovery>) -> Self {
-        Self(AtomicBool::new(matches!(
-            recovery,
-            Some(Recovery::Unreadable { .. })
-        )))
+        let label = match recovery {
+            Some(Recovery::Unreadable { .. }) => Some(UNREADABLE_LABEL),
+            Some(Recovery::Corrupt { backup: None, .. }) => Some(CORRUPT_LABEL),
+            Some(Recovery::Reset { backup: None, .. }) => Some(INVALID_LABEL),
+            // There is no such file, or there is a copy of it.
+            Some(Recovery::Corrupt { .. } | Recovery::Reset { .. }) | None => None,
+        };
+        Self {
+            label,
+            kept: AtomicBool::new(false),
+        }
+    }
+
+    /// The label under which the next save has to keep the file, if it has to.
+    fn label_to_keep(&self) -> Option<&'static str> {
+        self.label.filter(|_| !self.kept.load(Ordering::SeqCst))
     }
 }
 
@@ -275,9 +301,6 @@ fn backup_path(path: &Path, label: &str) -> PathBuf {
     candidate
 }
 
-/// The label in the name of a file that could not be read and was kept.
-const UNREADABLE_LABEL: &str = "unreadable";
-
 /// Copy `from` to the new file `to`, which appears only once it is complete
 /// and on disk.
 fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
@@ -338,6 +361,17 @@ fn name_then_folder(file: &Path) -> String {
     message
 }
 
+/// The part of the notice about a file that is still at `path` without a copy:
+/// the first save will keep it under a name with `label`.
+fn will_be_kept(path: &Path, label: &str) -> String {
+    format!(
+        "The file was not changed:\n{}\n\nWhen you next change a setting, the file will be kept \
+         in the same folder under a new name that begins with\n{}.{label}",
+        name_then_folder(path),
+        path.file_name().unwrap_or_default().to_string_lossy()
+    )
+}
+
 /// The text of the one-time notice about settings that had to be recovered.
 /// Plain English: it can appear before any interface language is known.
 fn recovery_message(recovery: &Recovery) -> String {
@@ -347,10 +381,7 @@ fn recovery_message(recovery: &Recovery) -> String {
         Recovery::Corrupt { path, backup } => {
             let old_file = match backup {
                 Some(backup) => format!("The old file was kept as\n{}", name_then_folder(backup)),
-                None => format!(
-                    "The old file is still in place, and changing a setting will replace it:\n{}",
-                    name_then_folder(path)
-                ),
+                None => will_be_kept(path, CORRUPT_LABEL),
             };
             format!(
                 "WhisperDesk could not read its settings file, so it is using the default \
@@ -360,13 +391,14 @@ fn recovery_message(recovery: &Recovery) -> String {
         Recovery::Unreadable { path, reason } => format!(
             "WhisperDesk could not read its settings file, so it is using the default settings \
              for now.\n\n{OFFLINE} It stays Offline until you change it in Settings or the file \
-             can be read at a later start.\n\nThe file was not changed:\n{}\n\nWhen you next \
-             change a setting, the file will be kept in the same folder under a new name that \
-             begins with\n{}.{UNREADABLE_LABEL}\n\nReason: {reason}",
-            name_then_folder(path),
-            path.file_name().unwrap_or_default().to_string_lossy()
+             can be read at a later start.\n\n{}\n\nReason: {reason}",
+            will_be_kept(path, UNREADABLE_LABEL)
         ),
-        Recovery::Reset { fields, backup } => {
+        Recovery::Reset {
+            path,
+            fields,
+            backup,
+        } => {
             let labels: Vec<&str> = fields.iter().map(|field| setting_label(field)).collect();
             let mut message = format!(
                 "Some settings could not be read and were reset: {}.",
@@ -380,7 +412,9 @@ fn recovery_message(recovery: &Recovery) -> String {
                     "\n\nA copy of the old file was kept as\n{}",
                     name_then_folder(backup)
                 )),
-                None => message.push_str("\n\nThe file itself was not changed."),
+                None => {
+                    message.push_str(&format!("\n\n{}", will_be_kept(path, INVALID_LABEL)));
+                }
             }
             message
         }
@@ -480,9 +514,9 @@ impl AppSettings {
 
         // The original is copied before it is saved over, so that a value
         // from a newer version is not lost for good.
-        let copy = backup_path(path, "invalid");
-        let backup = match std::fs::copy(path, &copy) {
-            Ok(_) => {
+        let copy = backup_path(path, INVALID_LABEL);
+        let backup = match copy_whole(path, &copy) {
+            Ok(()) => {
                 settings.save_or_warn(path);
                 Some(copy)
             }
@@ -492,7 +526,12 @@ impl AppSettings {
             }
         };
         tracing::warn!(?fields, ?backup, "reset settings that could not be read");
-        (settings, Some(Recovery::Reset { fields, backup }))
+        let recovery = Recovery::Reset {
+            path: path.to_path_buf(),
+            fields,
+            backup,
+        };
+        (settings, Some(recovery))
     }
 
     /// Copy a file that does not hold settings to a new name and start over.
@@ -506,7 +545,7 @@ impl AppSettings {
         save: fn(&Self, &Path) -> Result<(), AppError>,
     ) -> (Self, Option<Recovery>) {
         let settings = Self::offline_defaults();
-        let copy = backup_path(path, "corrupt");
+        let copy = backup_path(path, CORRUPT_LABEL);
         let backup = match copy_whole(path, &copy) {
             Ok(()) => match save(&settings, path) {
                 Ok(()) => Some(copy),
@@ -529,31 +568,33 @@ impl AppSettings {
         (settings, Some(recovery))
     }
 
-    /// Save to `path`, first keeping a file there that `unread` says could not
-    /// be read. `save` is [`save_to`](Self::save_to), except in tests.
+    /// Save to `path`, first keeping a file there that `unread` says was not
+    /// accepted and has no copy. `save` is [`save_to`](Self::save_to), except
+    /// in tests.
     fn save_with(
         &self,
         path: &Path,
         unread: &UnreadFile,
         save: fn(&Self, &Path) -> Result<(), AppError>,
     ) -> Result<(), AppError> {
-        if !unread.0.load(Ordering::SeqCst) {
+        let Some(label) = unread.label_to_keep() else {
             return save(self, path);
-        }
-        self.save_keeping_old_file(path, save)?;
-        unread.0.store(false, Ordering::SeqCst);
+        };
+        self.save_keeping_old_file(path, label, save)?;
+        unread.kept.store(true, Ordering::SeqCst);
         Ok(())
     }
 
-    /// Save to `path` and keep the file that was there under a new name. If
-    /// that is not possible, nothing is saved. A failed save leaves the old
-    /// file in place and no second one beside it.
+    /// Save to `path` and keep the file that was there under a new name with
+    /// `label`. If that is not possible, nothing is saved. A failed save leaves
+    /// the old file in place and no second one beside it.
     fn save_keeping_old_file(
         &self,
         path: &Path,
+        label: &str,
         save: fn(&Self, &Path) -> Result<(), AppError>,
     ) -> Result<(), AppError> {
-        let kept = backup_path(path, UNREADABLE_LABEL);
+        let kept = backup_path(path, label);
         match copy_whole(path, &kept) {
             Ok(()) => {
                 save(self, path).inspect_err(|_| {
@@ -562,7 +603,7 @@ impl AppSettings {
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => return save(self, path),
             Err(error) => {
-                tracing::warn!(%error, "could not copy the unread settings file; moving it");
+                tracing::warn!(%error, "could not copy the old settings file; moving it");
                 match retry_while_busy(|| std::fs::rename(path, &kept)) {
                     Ok(()) => {}
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -573,7 +614,7 @@ impl AppSettings {
                             code: StorageErrorCode::IoError,
                             message: format!(
                                 "The settings were not saved, because the old settings file could \
-                                 not be read or kept under another name: {} ({error})",
+                                 not be kept under another name: {} ({error})",
                                 path.display()
                             ),
                         });
@@ -596,7 +637,7 @@ impl AppSettings {
                 }
             }
         }
-        tracing::warn!(kept = %kept.display(), "kept the settings file that could not be read");
+        tracing::warn!(kept = %kept.display(), "kept the old settings file");
         Ok(())
     }
 
@@ -918,6 +959,7 @@ mod tests {
         let Some(Recovery::Reset {
             fields,
             backup: Some(backup),
+            ..
         }) = recovery
         else {
             panic!("expected one reset field, got {recovery:?}");
@@ -1213,13 +1255,189 @@ mod tests {
         }))
     }
 
-    /// The files in `dir` that were kept because they could not be read.
-    fn kept_unread(dir: &Path) -> Vec<PathBuf> {
+    /// The files in `dir` that were kept under a name with `label`.
+    fn kept_as(label: &str, dir: &Path) -> Vec<PathBuf> {
         file_names(dir)
             .iter()
-            .filter(|name| name.starts_with("settings.json.unreadable-"))
+            .filter(|name| name.starts_with(&format!("settings.json.{label}-")))
             .map(|name| dir.join(name))
             .collect()
+    }
+
+    /// The files in `dir` that were kept because they could not be read.
+    fn kept_unread(dir: &Path) -> Vec<PathBuf> {
+        kept_as("unreadable", dir)
+    }
+
+    /// What a start reports that left a file it did not accept at `path`
+    /// without a copy, and the label for keeping that file.
+    fn starts_without_a_copy(path: &Path) -> [(&'static str, Recovery); 3] {
+        let path = path.to_path_buf();
+        [
+            (
+                "invalid",
+                Recovery::Reset {
+                    path: path.clone(),
+                    fields: vec!["theme".into()],
+                    backup: None,
+                },
+            ),
+            (
+                "corrupt",
+                Recovery::Corrupt {
+                    path: path.clone(),
+                    backup: None,
+                },
+            ),
+            (
+                "unreadable",
+                Recovery::Unreadable {
+                    path,
+                    reason: "access denied".into(),
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn first_save_after_a_start_without_a_copy_keeps_the_old_file() {
+        for i in 0..3 {
+            let (dir, path) = settings_file(b"the old settings");
+            let (label, recovery) = starts_without_a_copy(&path)[i].clone();
+            let unread = UnreadFile::after(Some(&recovery));
+
+            assert!(customised().save_with(&path, &unread, disk_full).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"the old settings");
+            assert_eq!(file_names(dir.path()), ["settings.json"], "{label}");
+
+            for settings in [customised(), AppSettings::default()] {
+                settings
+                    .save_with(&path, &unread, AppSettings::save_to)
+                    .unwrap();
+
+                let kept = kept_as(label, dir.path());
+                assert_eq!(kept.len(), 1, "{label}: {:?}", file_names(dir.path()));
+                assert_eq!(std::fs::read(&kept[0]).unwrap(), b"the old settings");
+                assert_eq!(file_names(dir.path()).len(), 2, "kept only once");
+                let saved = AppSettings::load_from(&path).0;
+                assert_eq!(as_json(&saved), as_json(&settings));
+            }
+        }
+    }
+
+    #[test]
+    fn save_after_a_start_that_made_a_copy_keeps_no_second_one() {
+        for content in [&br#"{"theme":"solarized"}"#[..], b"{\"theme\":"] {
+            let (dir, path) = settings_file(content);
+            let (_, recovery) = AppSettings::load_from(&path);
+            assert_eq!(file_names(dir.path()).len(), 2);
+
+            customised()
+                .save_with(
+                    &path,
+                    &UnreadFile::after(recovery.as_ref()),
+                    AppSettings::save_to,
+                )
+                .unwrap();
+
+            assert_eq!(file_names(dir.path()).len(), 2);
+        }
+    }
+
+    /// A folder stands in for a file that can be moved but not copied.
+    #[test]
+    fn file_with_rejected_values_that_cannot_be_copied_is_kept_by_the_first_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("inside"), b"old").unwrap();
+        let stored = parse_object(br#"{"theme":"solarized","language":"de"}"#).unwrap();
+
+        let (settings, recovery) = AppSettings::from_stored(&path, &stored);
+
+        assert_eq!(settings.language, "de");
+        assert!(
+            matches!(&recovery, Some(Recovery::Reset { backup: None, .. })),
+            "{recovery:?}"
+        );
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+
+        customised()
+            .save_with(
+                &path,
+                &UnreadFile::after(recovery.as_ref()),
+                AppSettings::save_to,
+            )
+            .unwrap();
+        let kept = kept_as("invalid", dir.path());
+        assert_eq!(kept.len(), 1, "{:?}", file_names(dir.path()));
+        assert_eq!(std::fs::read(kept[0].join("inside")).unwrap(), b"old");
+        assert_eq!(AppSettings::load_from(&path).0.language, "nl");
+    }
+
+    /// Until the result is dropped, the file at `path` can be neither copied
+    /// nor given another name.
+    #[cfg(windows)]
+    fn prevent_keeping(path: &Path) -> File {
+        hold_exclusively(path)
+    }
+
+    #[cfg(unix)]
+    fn prevent_keeping(path: &Path) -> impl Drop {
+        use std::os::unix::fs::PermissionsExt;
+        struct ReadOnlyFolder(PathBuf);
+        impl Drop for ReadOnlyFolder {
+            fn drop(&mut self) {
+                std::fs::set_permissions(&self.0, PermissionsExt::from_mode(0o755)).unwrap();
+            }
+        }
+        let folder = path.parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&folder, PermissionsExt::from_mode(0o555)).unwrap();
+        ReadOnlyFolder(folder)
+    }
+
+    #[test]
+    fn nothing_is_saved_while_the_old_file_cannot_be_kept() {
+        for i in 0..3 {
+            let (dir, path) = settings_file(b"the old settings");
+            let (label, recovery) = starts_without_a_copy(&path)[i].clone();
+            let unread = UnreadFile::after(Some(&recovery));
+
+            let prevented = prevent_keeping(&path);
+            let error = customised()
+                .save_with(&path, &unread, |_, _| panic!("must not save"))
+                .unwrap_err()
+                .to_string();
+            drop(prevented);
+
+            assert!(error.contains("not saved"), "{label}: {error}");
+            assert!(error.contains(&path.display().to_string()), "{error}");
+            assert_eq!(std::fs::read(&path).unwrap(), b"the old settings");
+            assert_eq!(file_names(dir.path()), ["settings.json"]);
+
+            customised()
+                .save_with(&path, &unread, AppSettings::save_to)
+                .unwrap();
+            assert_eq!(kept_as(label, dir.path()).len(), 1, "kept once it can be");
+        }
+    }
+
+    #[test]
+    fn notice_without_a_copy_says_how_the_old_file_will_be_kept() {
+        let path = PathBuf::from("config").join("settings.json");
+        for (label, recovery) in starts_without_a_copy(&path) {
+            let message = recovery_message(&recovery);
+
+            for part in ["The file was not changed", "When you next change a setting"] {
+                assert!(message.contains(part), "{part} missing from: {message}");
+            }
+            assert!(names_file(&message, &path), "{message}");
+            assert!(
+                has_line(&message, &format!("settings.json.{label}")),
+                "{message}"
+            );
+            assert!(!message.contains("will replace it"), "{message}");
+        }
     }
 
     #[test]
@@ -1394,6 +1612,7 @@ mod tests {
         let backup = PathBuf::from("config").join("settings.json.invalid-1");
 
         let message = recovery_message(&Recovery::Reset {
+            path: PathBuf::from("config").join("settings.json"),
             fields: vec!["network_policy".into(), "theme".into()],
             backup: Some(backup.clone()),
         });
@@ -1403,6 +1622,7 @@ mod tests {
         assert!(names_file(&message, &backup), "{message}");
 
         let message = recovery_message(&Recovery::Reset {
+            path: PathBuf::from("config").join("settings.json"),
             fields: vec!["theme".into()],
             backup: Some(backup.clone()),
         });
@@ -1490,10 +1710,19 @@ mod tests {
             ),
             (
                 Recovery::Reset {
+                    path: path.clone(),
                     fields: vec!["theme".into()],
                     backup: Some(copy.clone()),
                 },
                 &copy,
+            ),
+            (
+                Recovery::Reset {
+                    path: path.clone(),
+                    fields: vec!["theme".into()],
+                    backup: None,
+                },
+                &path,
             ),
         ] {
             let message = recovery_message(&recovery);
