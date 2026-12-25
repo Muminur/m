@@ -145,7 +145,7 @@ These notes describe the current source.
 
 ### The settings file is damaged or cannot be read
 
-If WhisperDesk cannot read or understand `settings.json` when it starts, it uses the default settings with the network policy set to **Offline**, and shows a message that names the file. Model downloads, update checks, YouTube import and DeepL do not work until you go back online: choose **Allow All** in **Settings → Network Policy** (or **Local Only**, if that is what you used).
+If WhisperDesk cannot read or understand `settings.json` when it starts, it uses the default settings with the network policy set to **Offline**, and shows a message that names the file. Model downloads, update checks, YouTube import and DeepL do not work until you choose **Allow All** in **Settings → Network Policy**. If you used **Local Only** before, choose that again instead; those four stay blocked under it, as they were.
 
 - A damaged file is copied to `settings.json.corrupt-<timestamp>` and then replaced, so your old values are in the copy. If that fails, the file is left as it was, and is first kept as `settings.json.corrupt-<timestamp>` when you change a setting.
 - A file that cannot be opened, for example because another program is holding it, is left where it is and is used again if it can be read at a later start. If you change a setting before then, the old file is first kept as `settings.json.unreadable-<timestamp>`, and WhisperDesk stays offline until you change the network policy.
