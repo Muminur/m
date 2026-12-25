@@ -65,12 +65,12 @@ Models are downloaded separately and are not bundled with the app:
 - **Tray and floating recorder** — record from the menu bar (system tray on Windows) or a small draggable control; on macOS it follows every Space and stays above fullscreen apps. Closing the main window leaves the app running in the tray.
 - **Single-instance state** — a second launch focuses the running app, and recording state remains synchronized across the main and floating webviews.
 - **Transcription progress** — progress is shown while a job runs and the segments appear when it finishes; completion, cancellation, and structured errors are correlated to the correct job.
-- **Transcript library** — sort transcripts, load more in pages of 50, star or unstar them, move them to Trash, restore them, and permanently delete them after a confirmation. Trashed items are auto-purged after 30 days.
+- **Transcript library** — sort transcripts, load more in pages of 50, star or unstar them, move them to Trash, restore them, and permanently delete them after a confirmation that names the transcript. Trashed items are auto-purged after 30 days.
 - **Waveform and transcript editing** — play and seek recorded audio, click a segment to seek, edit segment text inline, use case-aware find and replace, and undo or redo (Cmd/Ctrl+Z, with Shift to redo). Each segment also has seek and edit buttons that work from the keyboard.
 - **Offline translation on macOS** — download the optional NLLB-200 int8 model, view cached dual subtitles, copy the translation, and optionally translate each completed transcript automatically. Editing a segment discards its cached translation.
 - **Watch folders on macOS** — monitor configured folders and transcribe, in the background and with a selected language/model, the supported audio files that arrive while the app is running, once they stop changing.
 - **Optional YouTube import on macOS** — download the audio of one video and then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
-- **Secure settings** — on macOS, provider API keys are stored in the system Keychain. A settings file that cannot be read or understood is not silently overwritten: the app starts with the default settings, offline, and says which file it was.
+- **Secure settings** — on macOS, provider API keys are stored in the system Keychain. A settings file that cannot be read or understood is not silently overwritten: the app starts with the default settings, offline, and says which file it was. If a change to a setting cannot be saved, the app says why.
 - **Updates** — signed-release update checks at startup and from Settings, an About dialog, light/dark/system themes, and an interface in English, Dutch, or German (the tray menu and messages from the backend are in English).
 
 ### Not available yet
@@ -229,7 +229,7 @@ src/                    # React frontend
     ai/                 # AiPanel, ProviderSelector (not shown in the app yet)
     batch/              # BatchDashboard, BatchJobCard
     captions/           # CaptionOverlay, CaptionControls, SpotlightBar (not shown in the app yet)
-    common/             # Layout, Sidebar, AboutDialog, ErrorBoundary, ErrorScreen, PlatformNotice
+    common/             # Layout, Sidebar, AboutDialog, ConfirmDialog, ErrorBoundary, ErrorScreen, PlatformNotice
     editor/             # Waveform, TranscriptView, SegmentEditor, FindReplace, DualSubtitles, VideoPlayer, SpeakerLabels
     export/             # ExportDialog (not shown in the app yet)
     integrations/       # IntegrationWizard and its tabs
