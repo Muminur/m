@@ -6,6 +6,7 @@ use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -122,7 +123,7 @@ pub enum Recovery {
         backup: Option<PathBuf>,
     },
     /// The file could not be read. It was left alone and the defaults are in
-    /// use, offline.
+    /// use, offline. The first save keeps it under a new name.
     Unreadable { path: PathBuf, reason: String },
     /// The values of `fields` were not accepted and have been reset. The
     /// original file was copied to `backup`.
@@ -130,6 +131,19 @@ pub enum Recovery {
         fields: Vec<String>,
         backup: Option<PathBuf>,
     },
+}
+
+/// Whether the settings file on disk holds something this run could not read
+/// and has not replaced yet, so that the next save has to keep it.
+struct UnreadFile(AtomicBool);
+
+impl UnreadFile {
+    fn after(recovery: Option<&Recovery>) -> Self {
+        Self(AtomicBool::new(matches!(
+            recovery,
+            Some(Recovery::Unreadable { .. })
+        )))
+    }
 }
 
 /// Waits between attempts while another process (antivirus, backup, indexer)
@@ -261,6 +275,27 @@ fn backup_path(path: &Path, label: &str) -> PathBuf {
     candidate
 }
 
+/// The label in the name of a file that could not be read and was kept.
+const UNREADABLE_LABEL: &str = "unreadable";
+
+/// Copy `from` to the new file `to`, which appears only once it is complete
+/// and on disk.
+fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
+    let mut original = retry_while_busy(|| File::open(from))?;
+    write_atomically(to, |copy| io::copy(&mut original, copy).map(drop))
+}
+
+/// Remove a copy that is not needed after all. Returns whether it is gone.
+fn remove_copy(copy: &Path) -> bool {
+    match retry_while_busy(|| std::fs::remove_file(copy)) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, copy = %copy.display(), "could not remove a settings copy");
+            false
+        }
+    }
+}
+
 fn setting_label(field: &str) -> &str {
     match field {
         "theme" => "Theme",
@@ -325,9 +360,11 @@ fn recovery_message(recovery: &Recovery) -> String {
         Recovery::Unreadable { path, reason } => format!(
             "WhisperDesk could not read its settings file, so it is using the default settings \
              for now.\n\n{OFFLINE} It stays Offline until you change it in Settings or the file \
-             can be read at a later start.\n\nThe file was not changed, but changing a setting \
-             will replace it:\n{}\n\nReason: {reason}",
-            name_then_folder(path)
+             can be read at a later start.\n\nThe file was not changed:\n{}\n\nWhen you next \
+             change a setting, the file will be kept in the same folder under a new name that \
+             begins with\n{}.{UNREADABLE_LABEL}\n\nReason: {reason}",
+            name_then_folder(path),
+            path.file_name().unwrap_or_default().to_string_lossy()
         ),
         Recovery::Reset { fields, backup } => {
             let labels: Vec<&str> = fields.iter().map(|field| setting_label(field)).collect();
@@ -374,14 +411,20 @@ impl AppSettings {
     /// recovered. Only a missing config directory is an error.
     pub fn load(app: &AppHandle) -> Result<Self, AppError> {
         let (settings, recovery) = Self::load_from(&Self::settings_path(app)?);
+        app.manage(UnreadFile::after(recovery.as_ref()));
         if let Some(recovery) = recovery {
             show_recovery_notice(app, &recovery);
         }
         Ok(settings)
     }
 
+    /// Save the app's settings. [`load`](Self::load) must have run before.
     pub fn save(&self, app: &AppHandle) -> Result<(), AppError> {
-        self.save_to(&Self::settings_path(app)?)
+        self.save_with(
+            &Self::settings_path(app)?,
+            &app.state::<UnreadFile>(),
+            Self::save_to,
+        )
     }
 
     /// What the app runs on when its settings file cannot be used: the
@@ -488,6 +531,77 @@ impl AppSettings {
             backup,
         };
         (settings, Some(recovery))
+    }
+
+    /// Save to `path`, first keeping a file there that `unread` says could not
+    /// be read. `save` is [`save_to`](Self::save_to), except in tests.
+    fn save_with(
+        &self,
+        path: &Path,
+        unread: &UnreadFile,
+        save: fn(&Self, &Path) -> Result<(), AppError>,
+    ) -> Result<(), AppError> {
+        if !unread.0.load(Ordering::SeqCst) {
+            return save(self, path);
+        }
+        self.save_keeping_old_file(path, save)?;
+        unread.0.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Save to `path` and keep the file that was there under a new name. If
+    /// that is not possible, nothing is saved. A failed save leaves the old
+    /// file in place and no second one beside it.
+    fn save_keeping_old_file(
+        &self,
+        path: &Path,
+        save: fn(&Self, &Path) -> Result<(), AppError>,
+    ) -> Result<(), AppError> {
+        let kept = backup_path(path, UNREADABLE_LABEL);
+        match copy_whole(path, &kept) {
+            Ok(()) => {
+                save(self, path).inspect_err(|_| {
+                    remove_copy(&kept);
+                })?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return save(self, path),
+            Err(error) => {
+                tracing::warn!(%error, "could not copy the unread settings file; moving it");
+                match retry_while_busy(|| std::fs::rename(path, &kept)) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        return save(self, path);
+                    }
+                    Err(error) => {
+                        return Err(AppError::StorageError {
+                            code: StorageErrorCode::IoError,
+                            message: format!(
+                                "The settings were not saved, because the old settings file could \
+                                 not be read or kept under another name: {} ({error})",
+                                path.display()
+                            ),
+                        });
+                    }
+                }
+                if let Err(save_error) = save(self, path) {
+                    return Err(match retry_while_busy(|| std::fs::rename(&kept, path)) {
+                        Ok(()) => save_error,
+                        Err(error) => {
+                            tracing::error!(%error, "could not put the settings file back");
+                            AppError::StorageError {
+                                code: StorageErrorCode::IoError,
+                                message: format!(
+                                    "{save_error}. The old settings file is now {}",
+                                    kept.display()
+                                ),
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        tracing::warn!(kept = %kept.display(), "kept the settings file that could not be read");
+        Ok(())
     }
 
     /// Write the settings to `path`, replacing the file in one step.
@@ -956,11 +1070,22 @@ mod tests {
     /// deletion is open on it, as antivirus and backup tools may hold.
     #[cfg(windows)]
     fn hold(path: &Path) -> File {
-        use std::os::windows::fs::OpenOptionsExt;
         const SHARE_READ_AND_WRITE: u32 = 0x1 | 0x2;
+        hold_sharing(path, SHARE_READ_AND_WRITE)
+    }
+
+    /// Nobody else can read, replace or move the file.
+    #[cfg(windows)]
+    fn hold_exclusively(path: &Path) -> File {
+        hold_sharing(path, 0)
+    }
+
+    #[cfg(windows)]
+    fn hold_sharing(path: &Path, share_mode: u32) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
         std::fs::OpenOptions::new()
             .read(true)
-            .share_mode(SHARE_READ_AND_WRITE)
+            .share_mode(share_mode)
             .open(path)
             .unwrap()
     }
@@ -1011,6 +1136,184 @@ mod tests {
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"{\"theme\":");
         assert_eq!(file_names(dir.path()), ["settings.json"]);
+    }
+
+    fn disk_full(_: &AppSettings, _: &Path) -> Result<(), AppError> {
+        Err(AppError::StorageError {
+            code: StorageErrorCode::IoError,
+            message: "disk full".into(),
+        })
+    }
+
+    /// The state after a start at which the settings file could not be read.
+    fn unread() -> UnreadFile {
+        UnreadFile::after(Some(&Recovery::Unreadable {
+            path: PathBuf::new(),
+            reason: String::new(),
+        }))
+    }
+
+    /// The files in `dir` that were kept because they could not be read.
+    fn kept_unread(dir: &Path) -> Vec<PathBuf> {
+        file_names(dir)
+            .iter()
+            .filter(|name| name.starts_with("settings.json.unreadable-"))
+            .map(|name| dir.join(name))
+            .collect()
+    }
+
+    #[test]
+    fn first_save_after_an_unreadable_start_keeps_the_old_file() {
+        // The file can be read again by now, as after a brief hold at start.
+        let (dir, path) = settings_file(b"the old settings");
+        let unread = unread();
+
+        customised()
+            .save_with(&path, &unread, AppSettings::save_to)
+            .unwrap();
+
+        let kept = kept_unread(dir.path());
+        assert_eq!(kept.len(), 1, "{:?}", file_names(dir.path()));
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), b"the old settings");
+        assert_eq!(AppSettings::load_from(&path).0.language, "nl");
+
+        AppSettings::default()
+            .save_with(&path, &unread, AppSettings::save_to)
+            .unwrap();
+
+        assert_eq!(kept_unread(dir.path()), kept, "kept only once");
+        assert_eq!(file_names(dir.path()).len(), 2);
+        assert_eq!(AppSettings::load_from(&path).0.language, "en");
+    }
+
+    #[test]
+    fn old_file_stays_in_place_until_the_first_save_replaces_it() {
+        let (dir, path) = settings_file(b"the old settings");
+
+        customised()
+            .save_with(&path, &unread(), |settings, path| {
+                assert_eq!(std::fs::read(path).unwrap(), b"the old settings");
+                assert_eq!(kept_unread(path.parent().unwrap()).len(), 1);
+                settings.save_to(path)
+            })
+            .unwrap();
+
+        assert_eq!(kept_unread(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn failed_first_save_leaves_one_file_and_the_next_one_still_keeps_it() {
+        let (dir, path) = settings_file(b"the old settings");
+        let unread = unread();
+
+        assert!(customised().save_with(&path, &unread, disk_full).is_err());
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"the old settings");
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+
+        customised()
+            .save_with(&path, &unread, AppSettings::save_to)
+            .unwrap();
+        let kept = kept_unread(dir.path());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), b"the old settings");
+    }
+
+    /// A folder stands in for a file that can be moved but not read.
+    #[test]
+    fn old_file_that_cannot_be_copied_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("inside"), b"old").unwrap();
+        let (_, recovery) = AppSettings::load_from(&path);
+        let unread = UnreadFile::after(recovery.as_ref());
+
+        assert!(customised().save_with(&path, &unread, disk_full).is_err());
+        assert_eq!(file_names(dir.path()), ["settings.json"], "put back");
+        assert_eq!(std::fs::read(path.join("inside")).unwrap(), b"old");
+
+        customised()
+            .save_with(&path, &unread, AppSettings::save_to)
+            .unwrap();
+        let kept = kept_unread(dir.path());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(kept[0].join("inside")).unwrap(), b"old");
+        assert_eq!(AppSettings::load_from(&path).0.language, "nl");
+        assert_eq!(file_names(dir.path()).len(), 2);
+    }
+
+    #[test]
+    fn save_after_a_normal_start_keeps_no_old_file() {
+        let (dir, path) = settings_file(br#"{"language":"de"}"#);
+        let (_, recovery) = AppSettings::load_from(&path);
+
+        customised()
+            .save_with(
+                &path,
+                &UnreadFile::after(recovery.as_ref()),
+                AppSettings::save_to,
+            )
+            .unwrap();
+
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+        assert_eq!(AppSettings::load_from(&path).0.language, "nl");
+    }
+
+    #[test]
+    fn first_save_just_saves_when_the_unread_file_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let unread = unread();
+
+        for _ in 0..2 {
+            customised()
+                .save_with(&path, &unread, AppSettings::save_to)
+                .unwrap();
+            assert_eq!(file_names(dir.path()), ["settings.json"]);
+        }
+    }
+
+    /// Another program has the file open and shares nothing.
+    #[cfg(windows)]
+    #[test]
+    fn file_that_can_neither_be_copied_nor_moved_fails_the_save() {
+        let (dir, path) = settings_file(br#"{"language":"de"}"#);
+        let held = hold_exclusively(&path);
+        let (_, recovery) = AppSettings::load_from(&path);
+        assert!(
+            matches!(&recovery, Some(Recovery::Unreadable { .. })),
+            "{recovery:?}"
+        );
+        let unread = UnreadFile::after(recovery.as_ref());
+
+        let error = customised()
+            .save_with(&path, &unread, |_, _| panic!("must not save"))
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains(&path.display().to_string()), "{error}");
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), br#"{"language":"de"}"#);
+        assert_eq!(file_names(dir.path()), ["settings.json"]);
+
+        customised()
+            .save_with(&path, &unread, AppSettings::save_to)
+            .unwrap();
+        assert_eq!(kept_unread(dir.path()).len(), 1, "kept once it is free");
+    }
+
+    #[test]
+    fn unreadable_notice_says_how_the_old_file_will_be_kept() {
+        let message = recovery_message(&Recovery::Unreadable {
+            path: PathBuf::from("config").join("settings.json"),
+            reason: "access denied".into(),
+        });
+
+        for part in ["kept", "settings.json.unreadable"] {
+            assert!(message.contains(part), "{part} missing from: {message}");
+        }
+        assert!(!message.contains("will replace it"), "{message}");
     }
 
     /// Whether `line` is a line of `message` on its own.
