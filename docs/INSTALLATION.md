@@ -151,7 +151,7 @@ If WhisperDesk cannot read or understand `settings.json` when it starts, it uses
 - A file that cannot be opened, for example because another program is holding it, is left where it is and is used again if it can be read at a later start. If you change a setting before then, the old file is first kept as `settings.json.unreadable-<timestamp>`, and WhisperDesk stays offline until you change the network policy.
 - If only some values are invalid, just those are reset and a copy of the file is kept as `settings.json.invalid-<timestamp>`; an invalid network policy becomes **Offline**. If the copy cannot be made or the repaired settings cannot be saved, the file is left as it was, and is first kept under such a name when you change a setting.
 
-If the old file cannot be kept under its new name when you change a setting, the change is not saved.
+If the old file cannot be kept under its new name when you change a setting, the change is not saved and a message says why.
 
 Having no settings file at all, as on a first start, is not an error: the normal defaults apply, including **Allow All**.
 
