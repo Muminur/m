@@ -4,6 +4,7 @@
 // slip through. Every colour a component gives to text or to an icon is held to
 // the same 4.5:1; nothing here is large enough to be allowed less.
 import { compile } from "tailwindcss";
+import toastCss from "sonner/dist/styles.css?raw";
 import tailwindCss from "tailwindcss/index.css?raw";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -89,13 +90,15 @@ function luminance(rgb: Rgb) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function ratio(one: Rgb, other: Rgb) {
+  const [high, low] = [one, other].map(luminance).sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
+}
+
 /** Contrast of `text` on `backgrounds`, listed from the opaque one upwards. */
 function contrast(theme: Theme, text: string, backgrounds: Surface) {
   const background = backgrounds.reduce((under, bg) => over(under, paint(theme, bg)), [0, 0, 0]);
-  const [high, low] = [over(background, paint(theme, text)), background]
-    .map(luminance)
-    .sort((a, b) => b - a);
-  return (high + 0.05) / (low + 0.05);
+  return ratio(over(background, paint(theme, text)), background);
 }
 
 describe("destructive and error text", () => {
@@ -283,6 +286,41 @@ describe.each(THEMES)("colours set by components, in the %s theme", (theme) => {
 
   it.each(pairs)("$where: $text reads on $on", ({ text, layers }) => {
     expect(contrast(theme, text, layers)).toBeGreaterThanOrEqual(AA);
+  });
+});
+
+// Toasts are drawn by sonner, with colour variables and a stylesheet of its own.
+// globals.css overrides those that are too faint.
+describe.each(THEMES)("toast text in the %s theme", (theme) => {
+  const inBlock = (css: string, selector: RegExp) => declarations(css.match(selector)?.[1] ?? "");
+  const colours: Record<string, string> = {
+    ...Object.fromEntries(
+      Object.entries(declarations(toastCss)).filter(([name]) => name.startsWith("gray"))
+    ),
+    ...inBlock(
+      toastCss,
+      new RegExp(`\\[data-sonner-toaster\\]\\[data-theme='${theme}'\\]\\s*\\{([^}]*)\\}`)
+    ),
+    ...inBlock(
+      stylesheet,
+      new RegExp(`:root \\[data-sonner-toaster\\]\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`)
+    ),
+  };
+
+  function colour(name: string): Rgb {
+    const value = colours[name] ?? "";
+    const reference = value.match(/^var\(--([\w-]+)\)$/)?.[1];
+    if (reference) return colour(reference);
+    if (value === "#fff") return [1, 1, 1];
+    if (value === "#000") return [0, 0, 0];
+    const hsl = value.match(/^hsl\(([^)]*)\)$/)?.[1];
+    if (!hsl) throw new Error(`no colour for "--${name}"`);
+    return fromHsl(hsl.replace(/,/g, " "));
+  }
+
+  // "normal" is a toast of no particular kind.
+  it.each(["normal", "success", "info", "warning", "error"])("reads on a %s toast", (kind) => {
+    expect(ratio(colour(`${kind}-text`), colour(`${kind}-bg`))).toBeGreaterThanOrEqual(AA);
   });
 });
 

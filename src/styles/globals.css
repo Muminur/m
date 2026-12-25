@@ -102,3 +102,14 @@
     -webkit-app-region: no-drag;
   }
 }
+
+/* sonner's light colours for success, info, warning and error text are below
+   4.5:1 on their own tints: the same hues, only as much darker as that takes.
+   Its stylesheet is in no layer, so this may not be in one either, and :root
+   is what outranks it. */
+:root [data-sonner-toaster][data-theme="light"] {
+  --success-text: hsl(140, 100%, 26%);
+  --info-text: hsl(210, 92%, 44%);
+  --warning-text: hsl(31, 92%, 36%);
+  --error-text: hsl(360, 100%, 44%);
+}

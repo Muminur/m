@@ -359,7 +359,8 @@
     "duration_seconds": "{{seconds}} s",
     "close": "Sluiten",
     "saving": "Opslaan…",
-    "unknown_error": "Onbekende fout"
+    "unknown_error": "Onbekende fout",
+    "notifications": "Meldingen"
   },
   "player": {
     "play": "Afspelen",

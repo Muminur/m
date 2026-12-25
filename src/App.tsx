@@ -69,8 +69,16 @@ function NotFound() {
 
 /** Sonner is light unless told otherwise; "system" it follows by itself. */
 function ThemedToaster() {
+  const { t } = useTranslation();
   const theme = useSettingsStore((s) => s.settings?.theme ?? "system");
-  return <Toaster position="bottom-right" richColors theme={theme} />;
+  return (
+    <Toaster
+      position="bottom-right"
+      richColors
+      theme={theme}
+      containerAriaLabel={t("common.notifications")}
+    />
+  );
 }
 
 export default function App() {

@@ -359,7 +359,8 @@
     "duration_seconds": "{{seconds}} s",
     "close": "Schließen",
     "saving": "Wird gespeichert…",
-    "unknown_error": "Unbekannter Fehler"
+    "unknown_error": "Unbekannter Fehler",
+    "notifications": "Benachrichtigungen"
   },
   "player": {
     "play": "Abspielen",
