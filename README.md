@@ -19,10 +19,7 @@
 WhisperDesk is a local-first macOS transcription and translation app built with Tauri 2, React 19, whisper-rs, and CTranslate2. On macOS, Whisper transcription and NLLB translation run entirely on-device. A Windows desktop build is distributed, but its current binary does not include local Whisper inference; see [Platform support](#platform-support).
 
 <div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/transcript-dark.png" />
-    <img src="docs/images/transcript-light.png" alt="A transcript open in WhisperDesk, with the audio waveform above its timestamped segments" width="900" />
-  </picture>
+  <a href="docs/images/transcript-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/transcript-dark.png" /><img src="docs/images/transcript-light.png" alt="A transcript open in WhisperDesk, with the audio waveform above its timestamped segments" width="900" /></picture></a>
 </div>
 
 ## Project status
@@ -32,7 +29,7 @@ WhisperDesk is a local-first macOS transcription and translation app built with 
 The rest of this README describes the current source, which is ahead of that release: for example, v1.0.2 does not recover an interrupted recording, has no button to cancel a transcription, does not queue a recording behind a running transcription, and lists only the first 50 transcripts.
 
 > [!WARNING]
-> **If you use v1.0.2:** **Delete permanently** in the Trash deletes the transcript and its recording at once, even if you then cancel the confirmation. The current source waits for your answer.
+> If you use v1.0.2: **Delete permanently** in the Trash deletes the transcript and its recording at once, even if you then cancel the confirmation. The current source waits for your answer.
 
 > [!IMPORTANT]
 > Neither v1.0.2 nor the current source has working live captions, batch transcription, AI actions, or sending of transcripts to Notion, Obsidian, or a webhook; see [Not available yet](#not-available-yet).
@@ -156,49 +153,31 @@ This table describes the current source.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png" />
-        <img src="docs/images/library-light.png" alt="The Library page with a list of saved transcripts" width="430" />
-      </picture>
+      <a href="docs/images/library-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png" /><img src="docs/images/library-light.png" alt="The Library page with a list of saved transcripts" width="430" /></picture></a>
       <br /><b>Library.</b> Open, sort, and star saved transcripts.
     </td>
     <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/translation-dark.png" />
-        <img src="docs/images/translation-light.png" alt="A transcript shown side by side with its translation" width="430" />
-      </picture>
+      <a href="docs/images/translation-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/translation-dark.png" /><img src="docs/images/translation-light.png" alt="A transcript shown side by side with its translation" width="430" /></picture></a>
       <br /><b>Translation.</b> Read the original and its offline translation side by side.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/transcribe-dark.png" />
-        <img src="docs/images/transcribe-light.png" alt="The Transcribe File page with its file drop area and options" width="430" />
-      </picture>
+      <a href="docs/images/transcribe-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/transcribe-dark.png" /><img src="docs/images/transcribe-light.png" alt="The Transcribe File page with its file drop area and options" width="430" /></picture></a>
       <br /><b>Transcribe File.</b> Choose an audio file, a model, and a language.
     </td>
     <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/models-dark.png" />
-        <img src="docs/images/models-light.png" alt="The Models page with the available Whisper models" width="430" />
-      </picture>
+      <a href="docs/images/models-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/models-dark.png" /><img src="docs/images/models-light.png" alt="The Models page with the available Whisper models" width="430" /></picture></a>
       <br /><b>Models.</b> Download Whisper models and choose the default.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png" />
-        <img src="docs/images/recording-light.png" alt="The Recording page with the audio source, input device, and level" width="430" />
-      </picture>
+      <a href="docs/images/recording-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png" /><img src="docs/images/recording-light.png" alt="The Recording page with the audio source, input device, and level" width="430" /></picture></a>
       <br /><b>Recording.</b> Pick an input, record, and watch the live level.
     </td>
     <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png" />
-        <img src="docs/images/settings-light.png" alt="The Settings page" width="430" />
-      </picture>
+      <a href="docs/images/settings-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png" /><img src="docs/images/settings-light.png" alt="The Settings page" width="430" /></picture></a>
       <br /><b>Settings.</b> Set the network policy, translation, watch folders, and updates.
     </td>
   </tr>
