@@ -211,6 +211,7 @@ This table describes the current source.
 The React interface calls commands in the Rust backend and listens for its events. The database, the speech and translation engines, and the network policy check are all in the backend.
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 132}}}%%
 flowchart TB
   ui["React 19 interface (main window and floating recorder)"]
   ipc["Tauri IPC (commands and events)"]
@@ -223,29 +224,25 @@ flowchart TB
   db[("SQLite database")]
   files["App data folder (models, recordings, settings)"]
   keychain["Keychain (API keys, macOS)"]
-  hub["Model downloads (Hugging Face)"]
-  worker["Update Worker (Cloudflare)"]
-  releases["Update download (GitHub Releases)"]
+  online["Model downloads (Hugging Face)<br/>Update Worker (Cloudflare)<br/>Update download (GitHub Releases)"]
 
   ui <--> ipc
   ipc <--> commands
+  commands --> guard
+  commands --> models
   commands --> audio
   commands --> whisper
   commands --> nllb
-  commands --> models
   commands --> db
   commands --> files
   commands --> keychain
-  commands --> guard
   whisper --> audio
   whisper --> db
   audio --> db
   audio --> files
   models --> files
   models --> guard
-  guard -->|"Allow All only"| hub
-  guard -->|"Allow All only"| worker
-  guard -->|"Allow All only"| releases
+  guard -->|"Allow All only"| online
 ```
 
 The YouTube import and the DeepL test translation, when you use them, also need **Allow All**.
@@ -253,35 +250,28 @@ The YouTube import and the DeepL test translation, when you use them, also need 
 ### From audio to text (macOS)
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 220}}}%%
 flowchart TB
-  file["Chosen file or YouTube audio"]
+  mic["Microphone recording:<br/>WAV file and library<br/>entry saved"]
+  file["Chosen file or<br/>YouTube audio"]
   watch["New file in a watch folder"]
-  mic["Microphone recording"]
-  saved["WAV file and library entry saved"]
   slot["One transcription at a time"]
-  decode["Decode (Symphonia)"]
-  resample["Mix to mono and resample to 16 kHz (Rubato)"]
-  whisper["Whisper (Metal or CPU)"]
-  segments["Segments saved in SQLite"]
-  auto{"Auto-translate on and needed?"}
-  nllb["NLLB-200 translation (CPU)"]
-  cache["Translation saved in SQLite"]
+  decode["Decode (Symphonia),<br/>mix to mono and resample<br/>to 16 kHz (Rubato)"]
+  whisper["Whisper (Metal or CPU),<br/>segments saved in SQLite"]
+  auto{"Auto-translate<br/>on and needed?"}
+  nllb["NLLB-200 translation (CPU),<br/>saved in SQLite"]
   library["Transcript in the library"]
 
-  mic --> saved
-  saved --> slot
+  mic --> slot
   file --> slot
   watch --> slot
   slot --> decode
-  decode --> resample
-  resample --> whisper
-  whisper --> segments
-  segments --> library
-  segments --> auto
+  decode --> whisper
+  whisper --> library
+  whisper --> auto
   auto -->|"yes"| nllb
   library -->|"Translate"| nllb
-  nllb --> cache
-  cache --> library
+  nllb --> library
 ```
 
 While one transcription is running, recordings wait their turn in order, and watch-folder files wait until no recording is waiting. A file you choose on the **Transcribe File** page is refused instead, and you start it again afterwards.
@@ -291,27 +281,25 @@ Auto-translate is skipped when the transcript is already in the target language,
 ### Release and update
 
 ```mermaid
-sequenceDiagram
-  participant M as Maintainer
-  participant W as Release workflow
-  participant R as GitHub Releases
-  participant C as Cloudflare Worker
-  participant A as WhisperDesk app
+%%{init: {"flowchart": {"wrappingWidth": 180}}}%%
+flowchart TB
+  tag["Maintainer pushes a version tag"]
+  compare["The release workflow compares the tag with the declared versions"]
+  ci["Runs the CI checks"]
+  draft["Builds, signs and uploads to a draft release on GitHub Releases"]
+  publish["Checks the expected files, then publishes"]
+  ask["The app asks the Cloudflare Worker: is there a newer version?"]
+  read["The Worker reads the latest published release on GitHub Releases"]
+  address["The Worker sends the app a download address and signature"]
+  download["The app downloads the bundle from GitHub Releases when you choose to install"]
+  install["The app verifies the signature, installs and restarts"]
+  none["The Worker answers with no content"]
 
-  M->>W: Push a version tag
-  W->>W: Compare the tag with the declared versions
-  W->>W: Run the CI checks
-  W->>R: Build, sign and upload to a draft release
-  W->>R: Check the expected files, then publish
-  A->>C: Is there a newer version?
-  C->>R: Read the latest published release
-  alt Newer version with a signed bundle
-    C-->>A: Download address and signature
-    A->>R: Download the bundle when you choose to install
-    A->>A: Verify the signature, install and restart
-  else No update for this computer
-    C-->>A: No content
-  end
+  tag --> compare --> ci --> draft --> publish
+  ask --> read
+  read -->|"newer version with a signed bundle"| address
+  address --> download --> install
+  read -->|"no update for this computer"| none
 ```
 
 ## Not available yet
