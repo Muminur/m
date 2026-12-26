@@ -99,7 +99,7 @@ This table describes the current source.
 | Recovery of an interrupted recording         |          ✅           |      ✅       |   ✅    |
 | Tray and floating recorder                   |          ✅           |      ✅       |   ✅    |
 | Transcript library and audio playback        |          ✅           |      ✅       |   ✅    |
-| Watch folders                                |          ✅           |      ✅       | Partial |
+| Watch folders                                |          ✅           |      ✅       |    —    |
 | Saving API keys (system Keychain)            |          ✅           |      ✅       |    —    |
 | Update checks and in-app updates             |          ✅           |      ✅       |   ✅    |
 
@@ -192,7 +192,7 @@ This table describes the current source.
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png" />
         <img src="docs/images/recording-light.png" alt="The Recording page with the audio source, input device, and level" width="430" />
       </picture>
-      <br /><b>Recording.</b> Pick an input, check its level, and record.
+      <br /><b>Recording.</b> Pick an input, record, and watch the live level.
     </td>
     <td width="50%" valign="top">
       <picture>
