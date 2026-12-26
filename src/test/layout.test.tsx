@@ -169,7 +169,7 @@ describe("Layout", () => {
     fireEvent.click(screen.getByRole("button", { name: "about.title" }));
     expect(screen.getByRole("link", { name: "View on GitHub" })).toHaveAttribute(
       "href",
-      "https://github.com/Muminur/m"
+      "https://github.com/Muminur/whisperdesk"
     );
   });
 });

@@ -3,6 +3,7 @@ name = "whisper-desk-app"
 version = "1.0.2"
 description = "WhisperDesk - Local-first transcription app"
 authors = []
+repository = "https://github.com/Muminur/whisperdesk"
 edition = "2021"
 rust-version = "1.88"
 

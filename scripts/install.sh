@@ -2,7 +2,7 @@
 # install.sh — Download and install the latest WhisperDesk release on macOS
 #
 # Usage (one-liner):
-#   curl -fsSL https://raw.githubusercontent.com/Muminur/m/master/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Muminur/whisperdesk/master/scripts/install.sh | bash
 #
 # Or clone and run:
 #   bash scripts/install.sh
@@ -10,7 +10,7 @@
 set -euo pipefail
 umask 077
 
-REPO="Muminur/m"
+REPO="Muminur/whisperdesk"
 APP_NAME="WhisperDesk"
 INSTALL_DIR="/Applications"
 APP_BUNDLE="${INSTALL_DIR}/${APP_NAME}.app"
