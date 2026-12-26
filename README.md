@@ -1,20 +1,47 @@
-# WhisperDesk
+<div align="center">
 
-A local-first macOS transcription and translation app built with Tauri 2, React 19, whisper-rs, and CTranslate2. On macOS, Whisper transcription and NLLB translation run entirely on-device. A Windows desktop build is distributed, but its current binary does not include local Whisper inference; see the platform note below.
+<img src="docs/images/banner.svg" alt="WhisperDesk: local-first transcription and translation for macOS" width="100%" />
 
-## Project Status
+[![CI](https://github.com/Muminur/whisperdesk/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Muminur/whisperdesk/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Muminur/whisperdesk)](https://github.com/Muminur/whisperdesk/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Muminur/whisperdesk/total)](https://github.com/Muminur/whisperdesk/releases)
+[![License](https://img.shields.io/github/license/Muminur/whisperdesk)](LICENSE)
+[![Platform: macOS 13+ | Windows 10+](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%2010%2B-555555)](#platform-support)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://v2.tauri.app/)
+[![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![React 19](https://img.shields.io/badge/React-19-087EA4?logo=react&logoColor=white)](https://react.dev/)
 
-**Latest stable release: v1.0.2.** The one-line installer always installs the latest published release, currently v1.0.2. The rest of this README describes the current source, which is ahead of that release: for example, v1.0.2 does not recover an interrupted recording, has no button to cancel a transcription, does not queue a recording behind a running transcription, and lists only the first 50 transcripts.
+[Install](#install) · [Platform support](#platform-support) · [Features](#features) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Development](#development) · [Installation guide](docs/INSTALLATION.md)
 
-**If you use v1.0.2:** **Delete permanently** in the Trash deletes the transcript and its recording at once, even if you then cancel the confirmation. The current source waits for your answer.
+</div>
+
+WhisperDesk is a local-first macOS transcription and translation app built with Tauri 2, React 19, whisper-rs, and CTranslate2. On macOS, Whisper transcription and NLLB translation run entirely on-device. A Windows desktop build is distributed, but its current binary does not include local Whisper inference; see [Platform support](#platform-support).
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/transcript-dark.png" />
+    <img src="docs/images/transcript-light.png" alt="A transcript open in WhisperDesk, with the audio waveform above its timestamped segments" width="900" />
+  </picture>
+</div>
+
+## Project status
+
+**Latest stable release: v1.0.2.** The one-line installer always installs the latest published release, currently v1.0.2.
+
+> [!NOTE]
+> The rest of this README describes the current source, which is ahead of that release: for example, v1.0.2 does not recover an interrupted recording, has no button to cancel a transcription, does not queue a recording behind a running transcription, and lists only the first 50 transcripts.
+
+> [!WARNING]
+> **If you use v1.0.2:** **Delete permanently** in the Trash deletes the transcript and its recording at once, even if you then cancel the confirmation. The current source waits for your answer.
+
+> [!IMPORTANT]
+> Neither v1.0.2 nor the current source has working live captions, batch transcription, AI actions, or sending of transcripts to Notion, Obsidian, or a webhook; see [Not available yet](#not-available-yet).
 
 ### Release highlights (v1.0.2)
 
 - Network policy controls (Offline, Local Only, Allow All) to restrict network activity.
 - More reliable watch-folder transcription that waits for files to finish copying and falls back to another model.
 - Offline translation workflow and YouTube import hardening under strict network and dependency checks.
-
-Neither v1.0.2 nor the current source has working live captions, batch transcription, AI actions, or sending of transcripts to Notion, Obsidian, or a webhook; see [Not available yet](#not-available-yet).
 
 ## Install
 
@@ -30,7 +57,7 @@ The installer prefers the native build for your Mac. On Apple Silicon, it can fa
 
 ### Manual download
 
-Visit [Releases](https://github.com/Muminur/whisperdesk/releases) and download the DMG for your architecture:
+Visit [Releases](https://github.com/Muminur/whisperdesk/releases) and download the file for your computer:
 
 | File                          | Architecture                                           |
 | ----------------------------- | ------------------------------------------------------ |
@@ -42,9 +69,8 @@ Visit [Releases](https://github.com/Muminur/whisperdesk/releases) and download t
 
 Run `WhisperDesk_*_x64-setup.exe` from the [latest release](https://github.com/Muminur/whisperdesk/releases/latest).
 
-The current Windows build supports the desktop shell and Windows audio capture, but it does **not** include local Whisper inference or offline NLLB translation, and it cannot save API keys. All three need macOS in this version. In the current source, the pages concerned say so and disable those controls, including the YouTube import; recording still works. See [what works on Windows](docs/INSTALLATION.md#what-works-on-windows).
-
-For Gatekeeper help, model setup, source builds, upgrades, and [troubleshooting](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), see the [installation guide](docs/INSTALLATION.md).
+> [!IMPORTANT]
+> The current Windows build supports the desktop shell and Windows audio capture, but it does **not** include local Whisper inference or offline NLLB translation, and it cannot save API keys. All three need macOS in this version. In the current source, the pages concerned say so and disable those controls, including the YouTube import; recording still works. See [what works on Windows](docs/INSTALLATION.md#what-works-on-windows).
 
 ### Models after installation
 
@@ -54,26 +80,236 @@ Models are downloaded separately and are not bundled with the app:
 - On macOS, for offline translation, open **Settings → Translation**, download **NLLB-200 Distilled 600M (int8)** (about 650 MB), choose a target language, and optionally enable auto-translate.
 - Model downloads require network access (the **Allow All** network policy, which is the default). Once downloaded, local transcription and NLLB translation run without an API key and without uploading transcript content.
 
+For Gatekeeper help, model setup, source builds, upgrades, and [troubleshooting](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), see the [installation guide](docs/INSTALLATION.md).
+
+## Platform support
+
+This table describes the current source.
+
+| Feature                                      | macOS (Apple Silicon) | macOS (Intel) | Windows |
+| -------------------------------------------- | :-------------------: | :-----------: | :-----: |
+| Whisper model downloads                      |          ✅           |      ✅       |    —    |
+| Local file transcription                     |          ✅           |      ✅       |    —    |
+| Whisper acceleration                         |     Metal or CPU      |      CPU      |    —    |
+| Offline translation (NLLB, on CPU)           |          ✅           |      ✅       |    —    |
+| YouTube import (needs `yt-dlp` and `ffmpeg`) |          ✅           |      ✅       |    —    |
+| Microphone recording                         |          ✅           |      ✅       |   ✅    |
+| Transcription when a recording stops         |          ✅           |      ✅       |    —    |
+| System audio and combined recording          |           —           |       —       |   ✅    |
+| Recovery of an interrupted recording         |          ✅           |      ✅       |   ✅    |
+| Tray and floating recorder                   |          ✅           |      ✅       |   ✅    |
+| Transcript library and audio playback        |          ✅           |      ✅       |   ✅    |
+| Watch folders                                |          ✅           |      ✅       | Partial |
+| Saving API keys (system Keychain)            |          ✅           |      ✅       |    —    |
+| Update checks and in-app updates             |          ✅           |      ✅       |   ✅    |
+
+- **Recordings on Windows** are saved to the library without text.
+- **Watch folders on Windows** cannot be added or changed, only paused or removed, and the files they find are not transcribed.
+- **The Intel build on Apple Silicon** (through Rosetta) uses CPU inference, like an Intel Mac.
+
 ## Features
+
+### Transcribe
 
 - **Local file transcription on macOS** — transcribe MP3, WAV, M4A, FLAC, OGG, and OGA files on-device, with native file drop and click-to-select workflows, a choice of language (or translation to English), a progress bar, and **Cancel**.
 - **Model manager on macOS** — download (an interrupted download resumes), SHA-256 verify, choose a default, and manage Whisper models from tiny through large-v3.
 - **Hardware-aware inference** — Apple Silicon can use Metal; Intel Macs use CPU and cannot select an unsupported Metal backend.
+- **Transcription progress** — progress is shown while a job runs and the segments appear when it finishes; completion, cancellation, and structured errors are correlated to the correct job.
+- **Optional YouTube import on macOS** — download the audio of one video and then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
+
+### Record
+
 - **Recording** — select a microphone, monitor the live level, and start, pause, resume, or stop from the main window or the tray. On macOS, transcription starts when you stop; if another transcription is running, the recording waits its turn. On Windows the recording is saved to the library without text.
 - **Recording recovery** — if the app or the computer stops during a recording, the audio is repaired at the next start and added to the library, dated when it was recorded and marked **(recovered)**. Quitting while recording saves it first.
 - **Windows audio capture** — WASAPI system and combined microphone/system recording are available on Windows and disabled on macOS; the current Windows binary cannot locally transcribe those recordings.
 - **Tray and floating recorder** — record from the menu bar (system tray on Windows) or a small draggable control; on macOS it follows every Space and stays above fullscreen apps. Closing the main window leaves the app running in the tray.
 - **Single-instance state** — a second launch focuses the running app, and recording state remains synchronized across the main and floating webviews.
-- **Transcription progress** — progress is shown while a job runs and the segments appear when it finishes; completion, cancellation, and structured errors are correlated to the correct job.
-- **Transcript library** — sort transcripts, load more in pages of 50, star or unstar them, move them to Trash, restore them, and permanently delete them after a confirmation that names the transcript. Trashed items are auto-purged after 30 days.
-- **Waveform and transcript editing** — play and seek recorded audio, click a segment to seek, edit segment text inline, use case-aware find and replace, and undo or redo (Cmd/Ctrl+Z, with Shift to redo). Each segment also has seek and edit buttons that work from the keyboard.
-- **Offline translation on macOS** — download the optional NLLB-200 int8 model, view cached dual subtitles, copy the translation, and optionally translate each completed transcript automatically. Editing a segment discards its cached translation.
-- **Watch folders on macOS** — monitor configured folders and transcribe, in the background and with a selected language/model, the supported audio files that arrive while the app is running, once they stop changing.
-- **Optional YouTube import on macOS** — download the audio of one video and then transcribe it. It is enabled only when compatible `yt-dlp` and `ffmpeg` binaries are installed, and the UI explains what is missing.
-- **Secure settings** — on macOS, provider API keys are stored in the system Keychain. A settings file that cannot be read or understood is not silently overwritten: the app starts with the default settings, offline, and says which file it was. If a change to a setting cannot be saved, the app says why.
-- **Updates** — signed-release update checks at startup and from Settings, an About dialog, light/dark/system themes, and an interface in English, Dutch, or German (the tray menu and messages from the backend are in English).
 
-### Not available yet
+### Edit
+
+- **Waveform** — play and seek recorded audio, and click a segment to seek.
+- **Transcript editing** — edit segment text inline, use case-aware find and replace, and undo or redo (Cmd/Ctrl+Z, with Shift to redo).
+- **Keyboard access** — each segment also has seek and edit buttons that work from the keyboard.
+
+### Translate
+
+- **Offline translation on macOS** — download the optional NLLB-200 int8 model, view cached dual subtitles, copy the translation, and optionally translate each completed transcript automatically. Editing a segment discards its cached translation.
+
+### Library
+
+- **Transcript library** — sort transcripts, load more in pages of 50, and star or unstar them.
+- **Trash** — move transcripts to Trash, restore them, and permanently delete them after a confirmation that names the transcript. Trashed items are auto-purged after 30 days.
+
+### Automation
+
+- **Watch folders on macOS** — monitor configured folders and transcribe, in the background and with a selected language/model, the supported audio files that arrive while the app is running, once they stop changing.
+
+### Settings and updates
+
+- **Network policy** — **Offline** blocks all network requests, **Local Only** allows only local and private addresses, and **Allow All** is the default.
+- **Secure settings** — on macOS, provider API keys are stored in the system Keychain. A settings file that cannot be read or understood is not silently overwritten: the app starts with the default settings, offline, and says which file it was. If a change to a setting cannot be saved, the app says why.
+- **Updates** — signed-release update checks at startup and from Settings.
+- **Appearance and language** — light, dark, and system themes, an About dialog, and an interface in English, Dutch, or German (the tray menu and messages from the backend are in English).
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png" />
+        <img src="docs/images/library-light.png" alt="The Library page with a list of saved transcripts" width="430" />
+      </picture>
+      <br /><b>Library.</b> Open, sort, and star saved transcripts.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/translation-dark.png" />
+        <img src="docs/images/translation-light.png" alt="A transcript shown side by side with its translation" width="430" />
+      </picture>
+      <br /><b>Translation.</b> Read the original and its offline translation side by side.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/transcribe-dark.png" />
+        <img src="docs/images/transcribe-light.png" alt="The Transcribe File page with its file drop area and options" width="430" />
+      </picture>
+      <br /><b>Transcribe File.</b> Choose an audio file, a model, and a language.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/models-dark.png" />
+        <img src="docs/images/models-light.png" alt="The Models page with the available Whisper models" width="430" />
+      </picture>
+      <br /><b>Models.</b> Download Whisper models and choose the default.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png" />
+        <img src="docs/images/recording-light.png" alt="The Recording page with the audio source, input device, and level" width="430" />
+      </picture>
+      <br /><b>Recording.</b> Pick an input, check its level, and record.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png" />
+        <img src="docs/images/settings-light.png" alt="The Settings page" width="430" />
+      </picture>
+      <br /><b>Settings.</b> Set the network policy, translation, watch folders, and updates.
+    </td>
+  </tr>
+</table>
+
+## How it works
+
+### Architecture
+
+The React interface calls commands in the Rust backend and listens for its events. The database, the speech and translation engines, and the network policy check are all in the backend.
+
+```mermaid
+flowchart TB
+  ui["React 19 interface (main window and floating recorder)"]
+  ipc["Tauri IPC (commands and events)"]
+  commands["Command handlers"]
+  audio["Audio (record, recover, decode)"]
+  whisper["Transcription (whisper-rs, macOS)"]
+  nllb["Offline translation (NLLB, macOS)"]
+  models["Model manager"]
+  guard["Network policy check"]
+  db[("SQLite database")]
+  files["App data folder (models, recordings, settings)"]
+  keychain["Keychain (API keys, macOS)"]
+  hub["Model downloads (Hugging Face)"]
+  worker["Update Worker (Cloudflare)"]
+
+  ui <--> ipc
+  ipc <--> commands
+  commands --> audio
+  commands --> whisper
+  commands --> nllb
+  commands --> models
+  commands --> db
+  commands --> keychain
+  commands --> guard
+  whisper --> audio
+  whisper --> db
+  audio --> db
+  audio --> files
+  models --> files
+  models --> guard
+  guard -->|"Allow All only"| hub
+  guard -->|"Allow All only"| worker
+```
+
+The YouTube import and the DeepL test translation, when you use them, also need **Allow All**.
+
+### From audio to text (macOS)
+
+```mermaid
+flowchart TB
+  file["Chosen file or YouTube audio"]
+  watch["New file in a watch folder"]
+  mic["Microphone recording"]
+  saved["WAV file and library entry saved"]
+  slot["One transcription at a time"]
+  decode["Decode (Symphonia)"]
+  resample["Mix to mono and resample to 16 kHz (Rubato)"]
+  whisper["Whisper (Metal or CPU)"]
+  segments["Segments saved in SQLite"]
+  auto{"Auto-translate on and needed?"}
+  nllb["NLLB-200 translation (CPU)"]
+  cache["Translation saved in SQLite"]
+  library["Transcript in the library"]
+
+  mic --> saved
+  saved --> slot
+  file --> slot
+  watch --> slot
+  slot --> decode
+  decode --> resample
+  resample --> whisper
+  whisper --> segments
+  segments --> library
+  segments --> auto
+  auto -->|"yes"| nllb
+  library -->|"Translate"| nllb
+  nllb --> cache
+  cache --> library
+```
+
+Auto-translate is skipped when the transcript is already in the target language, and asks you to download the translation model if it is missing.
+
+### Release and update
+
+```mermaid
+sequenceDiagram
+  participant M as Maintainer
+  participant W as Release workflow
+  participant R as GitHub Releases
+  participant C as Cloudflare Worker
+  participant A as WhisperDesk app
+
+  M->>W: Push a version tag
+  W->>W: Compare the tag with the declared versions
+  W->>W: Run the CI checks
+  W->>R: Build, sign and upload to a draft release
+  W->>R: Check the expected files, then publish
+  A->>C: Is there a newer version?
+  C->>R: Read the latest published release
+  alt Newer version with a signed bundle
+    C-->>A: Download address and signature
+    A->>R: Download the bundle when you choose to install
+    A->>A: Verify the signature, install and restart
+  else No update for this computer
+    C-->>A: No content
+  end
+```
+
+## Not available yet
 
 The repository contains code for much of the following, but the app does not offer it:
 
@@ -83,7 +319,7 @@ The repository contains code for much of the following, but the app does not off
 - Folders, tags and smart folders, speaker diarization, and cloud transcription.
 - `whisperdesk://` deep links, global keyboard shortcuts, and dictation.
 
-## Tech Stack
+## Tech stack
 
 - **Frontend:** React 19, Tailwind CSS v4, Zustand, react-i18next, Lucide icons, wavesurfer.js
 - **Backend:** Tauri 2, Rust, SQLite (rusqlite), whisper-rs 0.16.0
@@ -157,71 +393,10 @@ npm run typecheck
 npm test
 ```
 
-## Database Migrations
+## Reference
 
-Migrations live in `src-tauri/migrations/` and run automatically on startup. They are additive: each one is applied once, in order, and none drops a table or column.
-
-| Version | Description                                                       |
-| ------- | ----------------------------------------------------------------- |
-| V001    | Initial schema (transcripts, segments, speakers, models)          |
-| V002    | FTS5 full-text search                                             |
-| V003    | AI prompt templates                                               |
-| V004    | Integrations                                                      |
-| V005    | Export presets                                                    |
-| V006    | Whisper job tracking                                              |
-| V007    | Acceleration stats (backend, realtime factor, wall time)          |
-| V008    | Smart folders (id, name, filter_json)                             |
-| V009    | FTS index population for existing segments                        |
-| V010    | Recordings and watch folder events                                |
-| V011    | System audio path for recordings                                  |
-| V012    | Dictation history (text, app target, timestamps)                  |
-| V013    | Batch jobs and batch job items                                    |
-| V014    | Batch job timestamps (started_at, completed_at, processing_ms)    |
-| V015    | Batch job model and language settings                             |
-| V016    | API keys service registry (actual keys stored in system Keychain) |
-| V017    | Cached per-segment transcript translations                        |
-| V018    | Offline translation model registry                                |
-| V019    | Correct SHA-256 checksums for bundled Whisper model metadata      |
-| V020    | Link persisted acceleration statistics to their transcript        |
-| V021    | Discard a segment's cached translations when its text changes     |
-
-## Acceleration Backends
-
-| Backend      | Description                     | Status                                                     |
-| ------------ | ------------------------------- | ---------------------------------------------------------- |
-| Auto         | Use fastest available (default) | Supported                                                  |
-| CPU          | Force software inference        | Supported                                                  |
-| Metal        | Apple GPU via Metal             | Supported (Apple Silicon only — Intel Macs always use CPU) |
-| CoreML + ANE | Apple Neural Engine             | Coming soon                                                |
-
-## Audio Recording
-
-| Source       | Description                       | Platform       |
-| ------------ | --------------------------------- | -------------- |
-| Microphone   | Input device capture via cpal     | Cross-platform |
-| System Audio | WASAPI loopback capture           | Windows only   |
-| Combined     | Mic + system audio simultaneously | Windows only   |
-
-## Backend Export Formats
-
-The backend implements these serializers, but the current desktop navigation does not expose the export dialog yet.
-
-| Format   | Description         | Features                                                      |
-| -------- | ------------------- | ------------------------------------------------------------- |
-| TXT      | Plain text          | Timestamps, speaker labels                                    |
-| SRT      | SubRip subtitle     | Millisecond timestamps, speaker tags                          |
-| VTT      | WebVTT subtitle     | Millisecond timestamps, speaker tags                          |
-| PDF      | Formatted document  | A4, metadata, page breaks; Western European (Latin) text only |
-| DOCX     | Word document       | Styles, speaker headings (OOXML)                              |
-| HTML     | Web page            | Timestamps, speaker colors                                    |
-| CSV      | Spreadsheet         | RFC 4180, per-segment rows                                    |
-| JSON     | Structured data     | Metadata, segments, confidence scores                         |
-| Markdown | Note format         | Speaker sections, Obsidian/Notion compatible                  |
-| .whisper | WhisperDesk archive | ZIP containing manifest.json, transcript.json, optional audio |
-
-PDF export uses a built-in font that covers only the Windows-1252 character set. A transcript with any other character is refused and no file is written; see [troubleshooting](docs/INSTALLATION.md#pdf-export-refuses-some-text).
-
-## Project Structure
+<details>
+<summary><b>Project structure</b></summary>
 
 ```
 src/                    # React frontend
@@ -256,7 +431,7 @@ src-tauri/              # Rust backend
     database/           # SQLite + migrations, search, smart_folders, recordings, undo
     dictation/          # Dictation pipeline: accessibility, postprocessing, AI correction, history
     diarization/        # Speaker diarization: tinydiarize, ElevenLabs, Deepgram providers
-    export/             # Export serializers (the formats above)
+    export/             # Export serializers (formats listed below)
     import/             # YouTube import via yt-dlp, yt-dlp detection, imported-audio storage
     integrations/       # Notion, Obsidian, webhooks, DeepL
     models/             # Model manager (download, verify, manage)
@@ -275,6 +450,9 @@ src-tauri/              # Rust backend
   tests/fixtures/       # Audio fixtures for tests
 
 templates/docx/         # DOCX export template parts
+docs/
+  INSTALLATION.md       # Installation guide
+  images/               # Banner and screenshots used in this README
 e2e/                    # Playwright specs and a stand-in for the Tauri backend
 
 scripts/
@@ -287,7 +465,10 @@ workers/
   updater/              # Cloudflare Worker serving Tauri auto-update manifests
 ```
 
-## Scripts
+</details>
+
+<details>
+<summary><b>Scripts</b></summary>
 
 | Script                             | Purpose                                                                                                                            |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -295,6 +476,84 @@ workers/
 | `scripts/reinstall.sh`             | Build from source, then replace the installed app, keeping user data (`--skip-build`, `--launch`, `--delete-data`, `--keep-data`)  |
 | `scripts/clean-build-verify.sh`    | Clean rebuild, then type check, ESLint, Vitest, Prettier, `cargo fmt`, Clippy, Rust tests, the app build, and the Playwright specs |
 | `scripts/generate-updater-keys.sh` | Generate Tauri updater signing key pair                                                                                            |
+
+</details>
+
+<details>
+<summary><b>Database migrations</b></summary>
+
+Migrations live in `src-tauri/migrations/` and run automatically on startup. They are additive: each one is applied once, in order, and none drops a table or column.
+
+| Version | Description                                                       |
+| ------- | ----------------------------------------------------------------- |
+| V001    | Initial schema (transcripts, segments, speakers, models)          |
+| V002    | FTS5 full-text search                                             |
+| V003    | AI prompt templates                                               |
+| V004    | Integrations                                                      |
+| V005    | Export presets                                                    |
+| V006    | Whisper job tracking                                              |
+| V007    | Acceleration stats (backend, realtime factor, wall time)          |
+| V008    | Smart folders (id, name, filter_json)                             |
+| V009    | FTS index population for existing segments                        |
+| V010    | Recordings and watch folder events                                |
+| V011    | System audio path for recordings                                  |
+| V012    | Dictation history (text, app target, timestamps)                  |
+| V013    | Batch jobs and batch job items                                    |
+| V014    | Batch job timestamps (started_at, completed_at, processing_ms)    |
+| V015    | Batch job model and language settings                             |
+| V016    | API keys service registry (actual keys stored in system Keychain) |
+| V017    | Cached per-segment transcript translations                        |
+| V018    | Offline translation model registry                                |
+| V019    | Correct SHA-256 checksums for bundled Whisper model metadata      |
+| V020    | Link persisted acceleration statistics to their transcript        |
+| V021    | Discard a segment's cached translations when its text changes     |
+
+</details>
+
+<details>
+<summary><b>Acceleration backends</b></summary>
+
+| Backend      | Description                     | Status                                                     |
+| ------------ | ------------------------------- | ---------------------------------------------------------- |
+| Auto         | Use fastest available (default) | Supported                                                  |
+| CPU          | Force software inference        | Supported                                                  |
+| Metal        | Apple GPU via Metal             | Supported (Apple Silicon only — Intel Macs always use CPU) |
+| CoreML + ANE | Apple Neural Engine             | Coming soon                                                |
+
+</details>
+
+<details>
+<summary><b>Audio recording sources</b></summary>
+
+| Source       | Description                       | Platform       |
+| ------------ | --------------------------------- | -------------- |
+| Microphone   | Input device capture via cpal     | Cross-platform |
+| System Audio | WASAPI loopback capture           | Windows only   |
+| Combined     | Mic + system audio simultaneously | Windows only   |
+
+</details>
+
+<details>
+<summary><b>Backend export formats</b></summary>
+
+The backend implements these serializers, but the current desktop navigation does not expose the export dialog yet.
+
+| Format   | Description         | Features                                                      |
+| -------- | ------------------- | ------------------------------------------------------------- |
+| TXT      | Plain text          | Timestamps, speaker labels                                    |
+| SRT      | SubRip subtitle     | Millisecond timestamps, speaker tags                          |
+| VTT      | WebVTT subtitle     | Millisecond timestamps, speaker tags                          |
+| PDF      | Formatted document  | A4, metadata, page breaks; Western European (Latin) text only |
+| DOCX     | Word document       | Styles, speaker headings (OOXML)                              |
+| HTML     | Web page            | Timestamps, speaker colors                                    |
+| CSV      | Spreadsheet         | RFC 4180, per-segment rows                                    |
+| JSON     | Structured data     | Metadata, segments, confidence scores                         |
+| Markdown | Note format         | Speaker sections, Obsidian/Notion compatible                  |
+| .whisper | WhisperDesk archive | ZIP containing manifest.json, transcript.json, optional audio |
+
+PDF export uses a built-in font that covers only the Windows-1252 character set. A transcript with any other character is refused and no file is written; see [troubleshooting](docs/INSTALLATION.md#pdf-export-refuses-some-text).
+
+</details>
 
 ## CI / CD
 
@@ -318,6 +577,12 @@ workers/
 
 **Auto-update:** a Cloudflare Worker at `whisperdesk-updater.whisperdesk.workers.dev` proxies GitHub Releases to serve Tauri-compatible update manifests.
 
+## Documentation
+
+- [Installation guide](docs/INSTALLATION.md): installers, first launch, models, updating, and building from source.
+- [What works on Windows](docs/INSTALLATION.md#what-works-on-windows).
+- [Troubleshooting and behaviour notes](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), including where the app keeps its files and logs, and [what happens when the settings file is damaged](docs/INSTALLATION.md#the-settings-file-is-damaged-or-cannot-be-read).
+
 ## License
 
-MIT
+[MIT](LICENSE)
