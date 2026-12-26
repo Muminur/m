@@ -21,7 +21,7 @@ Neither v1.0.2 nor the current source has working live captions, batch transcrip
 ### macOS (one-liner)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Muminur/m/master/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Muminur/whisperdesk/master/scripts/install.sh | bash
 ```
 
 Downloads the latest release DMG, mounts it, validates and stages `WhisperDesk.app`, and safely replaces the copy in `/Applications`. On first launch, macOS may show a security prompt — go to **System Settings → Privacy & Security → Open Anyway**.
@@ -30,7 +30,7 @@ The installer prefers the native build for your Mac. On Apple Silicon, it can fa
 
 ### Manual download
 
-Visit [Releases](https://github.com/Muminur/m/releases) and download the DMG for your architecture:
+Visit [Releases](https://github.com/Muminur/whisperdesk/releases) and download the DMG for your architecture:
 
 | File                          | Architecture                                           |
 | ----------------------------- | ------------------------------------------------------ |
@@ -40,7 +40,7 @@ Visit [Releases](https://github.com/Muminur/m/releases) and download the DMG for
 
 ### Windows
 
-Run `WhisperDesk_*_x64-setup.exe` from the [latest release](https://github.com/Muminur/m/releases/latest).
+Run `WhisperDesk_*_x64-setup.exe` from the [latest release](https://github.com/Muminur/whisperdesk/releases/latest).
 
 The current Windows build supports the desktop shell and Windows audio capture, but it does **not** include local Whisper inference or offline NLLB translation, and it cannot save API keys. All three need macOS in this version. In the current source, the pages concerned say so and disable those controls, including the YouTube import; recording still works. See [what works on Windows](docs/INSTALLATION.md#what-works-on-windows).
 

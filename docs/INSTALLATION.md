@@ -5,7 +5,7 @@ The latest published release is v1.0.2. Release installers contain the applicati
 ## macOS one-line installer
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Muminur/m/master/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Muminur/whisperdesk/master/scripts/install.sh | bash
 ```
 
 This command downloads the installer script from `master`, but the script installs the latest published GitHub Release rather than an unreleased source revision. It requires macOS 13 or newer and:
@@ -22,12 +22,12 @@ On Apple Silicon, the installer prefers an `aarch64` DMG. If a release only has 
 To inspect the installer before running it:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Muminur/m/master/scripts/install.sh
+curl -fsSL https://raw.githubusercontent.com/Muminur/whisperdesk/master/scripts/install.sh
 ```
 
 ## Manual installation
 
-Open the [latest GitHub Release](https://github.com/Muminur/m/releases/latest) and select the appropriate file:
+Open the [latest GitHub Release](https://github.com/Muminur/whisperdesk/releases/latest) and select the appropriate file:
 
 | Asset                         | Use on                                      |
 | ----------------------------- | ------------------------------------------- |
