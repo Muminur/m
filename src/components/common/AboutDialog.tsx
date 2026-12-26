@@ -63,7 +63,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
           </p>
 
           <a
-            href="https://github.com/Muminur/m"
+            href="https://github.com/Muminur/whisperdesk"
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-primary hover:underline"
