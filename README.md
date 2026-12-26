@@ -225,6 +225,7 @@ flowchart TB
   keychain["Keychain (API keys, macOS)"]
   hub["Model downloads (Hugging Face)"]
   worker["Update Worker (Cloudflare)"]
+  releases["Update download (GitHub Releases)"]
 
   ui <--> ipc
   ipc <--> commands
@@ -233,6 +234,7 @@ flowchart TB
   commands --> nllb
   commands --> models
   commands --> db
+  commands --> files
   commands --> keychain
   commands --> guard
   whisper --> audio
@@ -243,6 +245,7 @@ flowchart TB
   models --> guard
   guard -->|"Allow All only"| hub
   guard -->|"Allow All only"| worker
+  guard -->|"Allow All only"| releases
 ```
 
 The YouTube import and the DeepL test translation, when you use them, also need **Allow All**.
@@ -280,6 +283,8 @@ flowchart TB
   nllb --> cache
   cache --> library
 ```
+
+While one transcription is running, recordings wait their turn in order, and watch-folder files wait until no recording is waiting. A file you choose on the **Transcribe File** page is refused instead, and you start it again afterwards.
 
 Auto-translate is skipped when the transcript is already in the target language, and asks you to download the translation model if it is missing.
 
