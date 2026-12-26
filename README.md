@@ -1,12 +1,13 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" alt="WhisperDesk: local-first transcription and translation for macOS" width="100%" />
+<h1 align="center">
+  <img src="docs/images/banner.svg" alt="WhisperDesk: local-first transcription and translation for macOS" width="100%" />
+</h1>
 
 [![CI](https://github.com/Muminur/whisperdesk/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Muminur/whisperdesk/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/Muminur/whisperdesk)](https://github.com/Muminur/whisperdesk/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Muminur/whisperdesk/total)](https://github.com/Muminur/whisperdesk/releases)
 [![License](https://img.shields.io/github/license/Muminur/whisperdesk)](LICENSE)
-[![Platform: macOS 13+ | Windows 10+](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%2010%2B-555555)](#platform-support)
+[![Platform: macOS 13+ | Windows 10+ (limited)](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%2010%2B%20%28limited%29-555555)](#platform-support)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![React 19](https://img.shields.io/badge/React-19-087EA4?logo=react&logoColor=white)](https://react.dev/)
@@ -28,8 +29,7 @@ WhisperDesk is a local-first macOS transcription and translation app built with 
 
 **Latest stable release: v1.0.2.** The one-line installer always installs the latest published release, currently v1.0.2.
 
-> [!NOTE]
-> The rest of this README describes the current source, which is ahead of that release: for example, v1.0.2 does not recover an interrupted recording, has no button to cancel a transcription, does not queue a recording behind a running transcription, and lists only the first 50 transcripts.
+The rest of this README describes the current source, which is ahead of that release: for example, v1.0.2 does not recover an interrupted recording, has no button to cancel a transcription, does not queue a recording behind a running transcription, and lists only the first 50 transcripts.
 
 > [!WARNING]
 > **If you use v1.0.2:** **Delete permanently** in the Trash deletes the transcript and its recording at once, even if you then cancel the confirmation. The current source waits for your answer.
@@ -44,6 +44,8 @@ WhisperDesk is a local-first macOS transcription and translation app built with 
 - Offline translation workflow and YouTube import hardening under strict network and dependency checks.
 
 ## Install
+
+For Gatekeeper help, model setup, source builds, upgrades, and [troubleshooting](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), see the [installation guide](docs/INSTALLATION.md).
 
 ### macOS (one-liner)
 
@@ -79,8 +81,6 @@ Models are downloaded separately and are not bundled with the app:
 - On macOS, download a Whisper model from **Models** before local transcription.
 - On macOS, for offline translation, open **Settings → Translation**, download **NLLB-200 Distilled 600M (int8)** (about 650 MB), choose a target language, and optionally enable auto-translate.
 - Model downloads require network access (the **Allow All** network policy, which is the default). Once downloaded, local transcription and NLLB translation run without an API key and without uploading transcript content.
-
-For Gatekeeper help, model setup, source builds, upgrades, and [troubleshooting](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), see the [installation guide](docs/INSTALLATION.md).
 
 ## Platform support
 
@@ -587,6 +587,10 @@ PDF export uses a built-in font that covers only the Windows-1252 character set.
 - [Installation guide](docs/INSTALLATION.md): installers, first launch, models, updating, and building from source.
 - [What works on Windows](docs/INSTALLATION.md#what-works-on-windows).
 - [Troubleshooting and behaviour notes](docs/INSTALLATION.md#troubleshooting-and-behaviour-notes), including where the app keeps its files and logs, and [what happens when the settings file is damaged](docs/INSTALLATION.md#the-settings-file-is-damaged-or-cannot-be-read).
+
+## Feedback
+
+Report problems and send requests in the [issue tracker](https://github.com/Muminur/whisperdesk/issues).
 
 ## License
 
