@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useNavigate, Link } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
 import { Layout } from "./components/common/Layout";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { TranscriptDetail } from "./components/library/TranscriptDetail";
@@ -7,12 +7,16 @@ import { RecordingPanel } from "./components/recording/RecordingPanel";
 import { Toaster } from "sonner";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useUpdateStore } from "./stores/updateStore";
-import { lazy, Suspense, useEffect } from "react";
+import { usePlatformStore } from "./stores/platformStore";
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { initTrayBridge } from "./lib/trayBridge";
 import { initAutoTranslate } from "./lib/autoTranslate";
 import { initWatchFolderBridge } from "./lib/watchFolderBridge";
 import { initRecordingBridge } from "./lib/recordingBridge";
+import { initLibraryBridge } from "./lib/libraryBridge";
+import { initTranscriptionJobBridge } from "./lib/transcriptionJobBridge";
+import { useTranslation } from "react-i18next";
 import i18n from "./i18n";
 
 const SettingsPage = lazy(() =>
@@ -29,25 +33,51 @@ const CaptionsPage = lazy(() => import("./pages/CaptionsPage"));
 const IntegrationsPage = lazy(() => import("./pages/IntegrationsPage"));
 
 function LazyFallback() {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-      Loading…
+      {t("app.loading")}
     </div>
   );
 }
 
+/**
+ * Every route renders its boundary at the same place in the tree, so React
+ * keeps one instance across routes. Tying it to the path clears a page's error
+ * once the user navigates elsewhere, without remounting healthy pages.
+ */
+function RouteErrorBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;
+}
+
 function NotFound() {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center justify-center h-full gap-4 p-6">
       <p className="text-4xl font-bold text-muted-foreground">404</p>
-      <p className="text-base text-muted-foreground">Page not found</p>
+      <p className="text-base text-muted-foreground">{t("app.page_not_found")}</p>
       <Link
         to="/library"
         className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm"
       >
-        Back to Library
+        {t("app.back_to_library")}
       </Link>
     </div>
+  );
+}
+
+/** Sonner is light unless told otherwise; "system" it follows by itself. */
+function ThemedToaster() {
+  const { t } = useTranslation();
+  const theme = useSettingsStore((s) => s.settings?.theme ?? "system");
+  return (
+    <Toaster
+      position="bottom-right"
+      richColors
+      theme={theme}
+      containerAriaLabel={t("common.notifications")}
+    />
   );
 }
 
@@ -55,7 +85,7 @@ export default function App() {
   return (
     <>
       <AppInner />
-      <Toaster position="bottom-right" richColors />
+      <ThemedToaster />
     </>
   );
 }
@@ -71,6 +101,7 @@ function AppInner() {
     loadSettings();
     loadVersion();
     checkForUpdate();
+    void usePlatformStore.getState().load();
     // Auto-purge: permanently delete transcripts trashed >30 days ago.
     // Backend uses a hard-coded 30-day window (commands/library.rs::purge_old_trash).
     // Logged at info-level on backend; we ignore errors here since stale
@@ -139,18 +170,29 @@ function AppInner() {
     }
   }, [hasLoadedSettings, persistedLanguage]);
 
-  // Mount tray bridge once. The navigate function is re-captured on every
-  // render (initTrayBridge updates its internal ref even on guarded calls),
-  // so React Router context stays fresh inside the tray event listeners.
+  // useNavigate returns a new function on every pathname change. The tray
+  // listeners are registered once and call whichever one is current.
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  }, [navigate]);
+
+  // Mount the tray bridge once. It is not reference-counted, so a mount that
+  // ends before setup resolves (React Strict Mode) must not dispose it: the
+  // next mount relies on the same listeners.
   useEffect(() => {
     let unmount: (() => void) | null = null;
-    initTrayBridge(navigate).then((u) => {
-      unmount = u;
-    });
+    initTrayBridge((path) => navigateRef.current(path))
+      .then((u) => {
+        unmount = u;
+      })
+      .catch((error) => {
+        console.error("[tray] listener setup failed:", error);
+      });
     return () => {
       unmount?.();
     };
-  }, [navigate]);
+  }, []);
 
   // The recorder can start from the floating webview or tray while this route
   // is not mounted. Keep the main store hydrated from authoritative backend
@@ -158,7 +200,7 @@ function AppInner() {
   useEffect(() => {
     let cancelled = false;
     let unmount: (() => void) | null = null;
-    initRecordingBridge()
+    initRecordingBridge((path) => navigateRef.current(path))
       .then((dispose) => {
         if (cancelled) dispose();
         else unmount = dispose;
@@ -212,6 +254,44 @@ function AppInner() {
     };
   }, []);
 
+  // The library list stays mounted on every route, so it is told to reload
+  // when a transcription ends or a recording is saved.
+  useEffect(() => {
+    let cancelled = false;
+    let unmount: (() => void) | null = null;
+    initLibraryBridge()
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unmount = dispose;
+      })
+      .catch((error) => {
+        console.error("[library] listener setup failed:", error);
+      });
+    return () => {
+      cancelled = true;
+      unmount?.();
+    };
+  }, []);
+
+  // File transcriptions and YouTube imports outlive the Transcribe page, so
+  // their events are followed here.
+  useEffect(() => {
+    let cancelled = false;
+    let unmount: (() => void) | null = null;
+    initTranscriptionJobBridge((path) => navigateRef.current(path))
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unmount = dispose;
+      })
+      .catch((error) => {
+        console.error("[transcriptionJob] listener setup failed:", error);
+      });
+    return () => {
+      cancelled = true;
+      unmount?.();
+    };
+  }, []);
+
   return (
     <Routes>
       <Route path="/" element={<Layout />}>
@@ -222,101 +302,101 @@ function AppInner() {
         <Route
           path="library"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <TranscriptDetail />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="library/:id"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <TranscriptDetail />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="recording"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <RecordingPanel />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="models"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <ModelManager />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="transcribe"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <DropZone />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="batch"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <BatchPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="ai"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <AiPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="captions"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <CaptionsPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="integrations"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <IntegrationsPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="settings"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <Suspense fallback={<LazyFallback />}>
                 <SettingsPage />
               </Suspense>
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
         <Route
           path="*"
           element={
-            <ErrorBoundary>
+            <RouteErrorBoundary>
               <NotFound />
-            </ErrorBoundary>
+            </RouteErrorBoundary>
           }
         />
       </Route>

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import type { AppSettings, WatchFolderConfig } from "@/lib/types";
 import { formatError } from "@/lib/formatError";
+import { notifySaveFailed } from "@/lib/notifySaveFailed";
 
 interface BackendWatchFolderConfig {
   path: string;
@@ -128,7 +129,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       });
       set({ settings: fromBackendSettings(newSettings) });
     } catch (err) {
-      set({ error: formatError(err) });
+      const error = formatError(err);
+      set({ error });
+      // Told here, so that every control tells it, and tells it the same way.
+      // `settings` is untouched, so each control shows what is still in effect.
+      notifySaveFailed(error);
       throw err;
     }
   },

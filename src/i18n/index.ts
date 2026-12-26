@@ -5,6 +5,7 @@ import LanguageDetector from "i18next-browser-languagedetector";
 import en from "./en.json";
 import nl from "./nl.json";
 import de from "./de.json";
+import { shareLanguage } from "./shareLanguage";
 
 i18n
   .use(LanguageDetector)
@@ -24,5 +25,8 @@ i18n
       caches: ["localStorage"],
     },
   });
+
+// After init, so that what a window starts with is not announced as a change.
+shareLanguage(i18n);
 
 export default i18n;

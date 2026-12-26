@@ -1,7 +1,9 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Check, AlertCircle, Globe, BookOpen, Webhook, Languages } from "lucide-react";
 import { NotionTab, ObsidianTab, WebhookTab, DeepLTab } from "./tabs";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 
 interface IntegrationWizardProps {
   transcriptId?: string;
@@ -27,6 +29,8 @@ const TABS: TabConfig[] = [
 export function IntegrationWizard({ transcriptId, isOpen, onClose }: IntegrationWizardProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<TabId>("notion");
+  const unavailable = useUnavailableReason("secureStorage");
+  const noticeId = useId();
 
   // Shared UI state
   const [saving, setSaving] = useState(false);
@@ -57,6 +61,7 @@ export function IntegrationWizard({ transcriptId, isOpen, onClose }: Integration
     clearStatus,
     setSaving,
     setTesting,
+    secretsRuledOutBy: unavailable ? noticeId : undefined,
   };
 
   return (
@@ -101,6 +106,10 @@ export function IntegrationWizard({ transcriptId, isOpen, onClose }: Integration
 
         {/* Tab content */}
         <div className="space-y-4 px-5 py-4">
+          {/* Obsidian is the one tab with no secret to save. */}
+          {unavailable && activeTab !== "obsidian" && (
+            <PlatformNotice id={noticeId} reason={unavailable} />
+          )}
           {activeTab === "notion" && <NotionTab {...sharedProps} />}
           {activeTab === "obsidian" && <ObsidianTab {...sharedProps} />}
           {activeTab === "webhook" && <WebhookTab {...sharedProps} />}
@@ -112,7 +121,7 @@ export function IntegrationWizard({ transcriptId, isOpen, onClose }: Integration
               className={`flex items-start gap-2 rounded-md px-3 py-2 text-xs ${
                 status.type === "success"
                   ? "bg-green-50 text-green-700 dark:bg-green-950/20 dark:text-green-400"
-                  : "bg-red-50 text-red-600 dark:bg-red-950/20 dark:text-red-400"
+                  : "bg-red-50 text-red-700 dark:bg-red-950/20 dark:text-red-400"
               }`}
             >
               {status.type === "success" ? (

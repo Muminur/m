@@ -25,7 +25,9 @@ export function LibraryFilters({ filter, onChange, folderNames, tags }: LibraryF
       <button
         onClick={() => setFilter({ isStarred: filter.isStarred ? undefined : true })}
         className={`flex items-center gap-1 px-2 py-1 text-xs rounded-full border ${
-          filter.isStarred ? "bg-yellow-500/10 border-yellow-500 text-yellow-600" : "border-border hover:bg-accent"
+          filter.isStarred
+            ? "bg-yellow-500/10 border-yellow-500 text-yellow-600"
+            : "border-border hover:bg-accent"
         }`}
       >
         <Star size={11} /> {t("library.starred", "Starred")}
@@ -34,7 +36,9 @@ export function LibraryFilters({ filter, onChange, folderNames, tags }: LibraryF
       <button
         onClick={() => setFilter({ isDeleted: !filter.isDeleted })}
         className={`flex items-center gap-1 px-2 py-1 text-xs rounded-full border ${
-          filter.isDeleted ? "bg-destructive/10 border-destructive text-destructive" : "border-border hover:bg-accent"
+          filter.isDeleted
+            ? "bg-destructive/10 border-destructive text-destructive"
+            : "border-border hover:bg-accent"
         }`}
       >
         <Trash2 size={11} /> {t("library.trash", "Trash")}
@@ -76,7 +80,9 @@ export function LibraryFilters({ filter, onChange, folderNames, tags }: LibraryF
             <FolderOpen size={11} /> {t("library.all_folders", "All Folders")}
           </option>
           {folderNames.map((f) => (
-            <option key={f.id} value={f.id}>{f.name}</option>
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
           ))}
         </select>
       )}
@@ -91,7 +97,9 @@ export function LibraryFilters({ filter, onChange, folderNames, tags }: LibraryF
             <Tag size={11} /> {t("library.all_tags", "All Tags")}
           </option>
           {tags.map((tag) => (
-            <option key={tag.id} value={tag.id}>{tag.name}</option>
+            <option key={tag.id} value={tag.id}>
+              {tag.name}
+            </option>
           ))}
         </select>
       )}

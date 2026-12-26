@@ -1,6 +1,6 @@
 use crate::audio::storage as recording_storage;
-use crate::database::undo::{UndoManager, UndoOperation};
-use crate::database::{search, segments, smart_folders, transcripts, Database};
+use crate::database::undo::{self, UndoManager};
+use crate::database::{search, smart_folders, transcripts, Database};
 use crate::error::{AppError, StorageErrorCode};
 use crate::import::storage as import_storage;
 use chrono::Utc;
@@ -126,18 +126,7 @@ pub async fn move_to_folder(
     db: State<'_, Arc<Database>>,
 ) -> Result<(), AppError> {
     let conn = db.get()?;
-    transcripts::update(
-        &conn,
-        &transcript_id,
-        &transcripts::TranscriptUpdate {
-            title: None,
-            language: None,
-            is_starred: None,
-            folder_id,
-            word_count: None,
-            speaker_count: None,
-        },
-    )
+    transcripts::move_to_folder(&conn, &transcript_id, folder_id.as_deref())
 }
 
 // ─── Tag commands ────────────────────────────────────────────────────────────
@@ -622,39 +611,11 @@ pub async fn merge_segments(
     undo_mgr: State<'_, UndoManager>,
 ) -> Result<(), AppError> {
     let mut conn = db.get()?;
-    let kept = segments::get_by_id(&conn, &kept_id)?;
-    let removed = segments::get_by_id(&conn, &removed_id)?;
-    let merged_text = format!("{} {}", kept.text.trim(), removed.text.trim());
-    let new_end_ms = removed.end_ms;
-    let tx = conn.transaction().map_err(|e| AppError::StorageError {
-        code: StorageErrorCode::DatabaseError,
-        message: format!("{}", e),
-    })?;
-    tx.execute(
-        "UPDATE segments SET text = ?2, end_ms = ?3 WHERE id = ?1",
-        params![kept_id, merged_text, new_end_ms],
-    )
-    .map_err(|e| AppError::StorageError {
-        code: StorageErrorCode::DatabaseError,
-        message: format!("{}", e),
-    })?;
-    segments::soft_delete(&tx, &removed_id)?;
-    tx.commit().map_err(|e| AppError::StorageError {
-        code: StorageErrorCode::DatabaseError,
-        message: format!("Failed to commit merge_segments: {}", e),
-    })?;
-    undo_mgr.push(UndoOperation::MergeSegments {
-        kept_id,
-        removed_id,
-        old_kept_text: kept.text,
-        old_removed_text: removed.text,
-        merged_text,
-        old_kept_end_ms: kept.end_ms,
-        new_kept_end_ms: new_end_ms,
-    })?;
-    Ok(())
+    undo::merge_segments(&mut conn, &undo_mgr, &kept_id, &removed_id)
 }
 
+/// Split a segment in two and return the id of the second half. `split_pos` is
+/// a JavaScript string offset, so it counts UTF-16 code units.
 #[command]
 pub async fn split_segment(
     segment_id: String,
@@ -664,38 +625,7 @@ pub async fn split_segment(
     undo_mgr: State<'_, UndoManager>,
 ) -> Result<String, AppError> {
     let mut conn = db.get()?;
-    let seg = segments::get_by_id(&conn, &segment_id)?;
-    let first_text = seg.text.chars().take(split_pos).collect::<String>();
-    let second_text = seg.text.chars().skip(split_pos).collect::<String>();
-    let new_id = Uuid::new_v4().to_string();
-    let tx = conn.transaction().map_err(|e| AppError::StorageError {
-        code: StorageErrorCode::DatabaseError,
-        message: format!("{}", e),
-    })?;
-    tx.execute(
-        "UPDATE segments SET text = ?2, end_ms = ?3 WHERE id = ?1",
-        params![segment_id, first_text.trim(), split_ms],
-    )
-    .map_err(|e| AppError::StorageError {
-        code: StorageErrorCode::DatabaseError,
-        message: format!("{}", e),
-    })?;
-    tx.execute("INSERT INTO segments (id, transcript_id, index_num, start_ms, end_ms, text, speaker_id, confidence, is_deleted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
-        params![new_id, seg.transcript_id, seg.index_num + 1, split_ms, seg.end_ms, second_text.trim(), seg.speaker_id, seg.confidence])
-        .map_err(|e| AppError::StorageError { code: StorageErrorCode::DatabaseError, message: format!("{}", e) })?;
-    tx.commit().map_err(|e| AppError::StorageError {
-        code: StorageErrorCode::DatabaseError,
-        message: format!("Failed to commit split_segment: {}", e),
-    })?;
-    undo_mgr.push(UndoOperation::SplitSegment {
-        original_id: segment_id,
-        new_id: new_id.clone(),
-        old_text: seg.text,
-        first_text,
-        second_text,
-        split_ms,
-    })?;
-    Ok(new_id)
+    undo::split_segment(&mut conn, &undo_mgr, &segment_id, split_pos, split_ms)
 }
 
 #[command]
@@ -704,180 +634,43 @@ pub async fn delete_segment(
     db: State<'_, Arc<Database>>,
     undo_mgr: State<'_, UndoManager>,
 ) -> Result<(), AppError> {
-    let conn = db.get()?;
-    let seg = segments::get_by_id(&conn, &segment_id)?;
-    segments::soft_delete(&conn, &segment_id)?;
-    undo_mgr.push(UndoOperation::DeleteSegment {
-        segment_id,
-        transcript_id: seg.transcript_id,
-        index_num: seg.index_num,
-        start_ms: seg.start_ms,
-        end_ms: seg.end_ms,
-        text: seg.text,
-        speaker_id: seg.speaker_id,
-        confidence: seg.confidence,
-    })?;
-    Ok(())
+    let mut conn = db.get()?;
+    undo::delete_segment(&mut conn, &undo_mgr, &segment_id)
 }
 
 // ─── Undo/Redo ───────────────────────────────────────────────────────────────
 
+/// Undo the latest edit: of `transcript_id` when given, otherwise of any
+/// transcript. Returns false when nothing was undone.
 #[command]
 pub async fn undo(
+    transcript_id: Option<String>,
     db: State<'_, Arc<Database>>,
     undo_mgr: State<'_, UndoManager>,
 ) -> Result<bool, AppError> {
-    let op = match undo_mgr.pop_undo()? {
-        Some(op) => op,
-        None => return Ok(false),
-    };
-    let conn = db.get()?;
-    match &op {
-        UndoOperation::UpdateText {
-            segment_id,
-            old_text,
-            ..
-        } => {
-            segments::update_text(&conn, segment_id, old_text)?;
-        }
-        UndoOperation::DeleteSegment { segment_id, .. } => {
-            conn.execute(
-                "UPDATE segments SET is_deleted = 0 WHERE id = ?1",
-                params![segment_id],
-            )
-            .map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::DatabaseError,
-                message: format!("{}", e),
-            })?;
-        }
-        UndoOperation::MergeSegments {
-            kept_id,
-            removed_id,
-            old_kept_text,
-            old_kept_end_ms,
-            ..
-        } => {
-            conn.execute(
-                "UPDATE segments SET text = ?2, end_ms = ?3 WHERE id = ?1",
-                params![kept_id, old_kept_text, old_kept_end_ms],
-            )
-            .map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::DatabaseError,
-                message: format!("{}", e),
-            })?;
-            conn.execute(
-                "UPDATE segments SET is_deleted = 0 WHERE id = ?1",
-                params![removed_id],
-            )
-            .map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::DatabaseError,
-                message: format!("{}", e),
-            })?;
-        }
-        UndoOperation::SplitSegment {
-            original_id,
-            new_id,
-            old_text,
-            ..
-        } => {
-            let end_ms: i64 = conn
-                .query_row(
-                    "SELECT end_ms FROM segments WHERE id = ?1",
-                    params![new_id],
-                    |row| row.get(0),
-                )
-                .map_err(|e| AppError::StorageError {
-                    code: StorageErrorCode::DatabaseError,
-                    message: format!("{}", e),
-                })?;
-            conn.execute(
-                "UPDATE segments SET text = ?2, end_ms = ?3 WHERE id = ?1",
-                params![original_id, old_text, end_ms],
-            )
-            .map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::DatabaseError,
-                message: format!("{}", e),
-            })?;
-            conn.execute("DELETE FROM segments WHERE id = ?1", params![new_id])
-                .map_err(|e| AppError::StorageError {
-                    code: StorageErrorCode::DatabaseError,
-                    message: format!("{}", e),
-                })?;
-        }
-    }
-    undo_mgr.push_redo(op)?;
-    Ok(true)
+    let mut conn = db.get()?;
+    undo::undo(&mut conn, &undo_mgr, transcript_id.as_deref())
 }
 
+/// Redo the latest undone edit, scoped like [`undo`].
 #[command]
 pub async fn redo(
+    transcript_id: Option<String>,
     db: State<'_, Arc<Database>>,
     undo_mgr: State<'_, UndoManager>,
 ) -> Result<bool, AppError> {
-    let op = match undo_mgr.pop_redo()? {
-        Some(op) => op,
-        None => return Ok(false),
-    };
-    let conn = db.get()?;
-    match &op {
-        UndoOperation::UpdateText {
-            segment_id,
-            new_text,
-            ..
-        } => {
-            segments::update_text(&conn, segment_id, new_text)?;
-        }
-        UndoOperation::DeleteSegment { segment_id, .. } => {
-            segments::soft_delete(&conn, segment_id)?;
-        }
-        UndoOperation::MergeSegments {
-            kept_id,
-            removed_id,
-            merged_text,
-            new_kept_end_ms,
-            ..
-        } => {
-            conn.execute(
-                "UPDATE segments SET text = ?2, end_ms = ?3 WHERE id = ?1",
-                params![kept_id, merged_text, new_kept_end_ms],
-            )
-            .map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::DatabaseError,
-                message: format!("{}", e),
-            })?;
-            segments::soft_delete(&conn, removed_id)?;
-        }
-        UndoOperation::SplitSegment {
-            original_id,
-            new_id,
-            first_text,
-            second_text,
-            split_ms,
-            ..
-        } => {
-            conn.execute(
-                "UPDATE segments SET text = ?2, end_ms = ?3 WHERE id = ?1",
-                params![original_id, first_text.trim(), split_ms],
-            )
-            .map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::DatabaseError,
-                message: format!("{}", e),
-            })?;
-            conn.execute(
-                "UPDATE segments SET is_deleted = 0, text = ?2, start_ms = ?3 WHERE id = ?1",
-                params![new_id, second_text.trim(), split_ms],
-            )
-            .map_err(|e| AppError::StorageError {
-                code: StorageErrorCode::DatabaseError,
-                message: format!("{}", e),
-            })?;
-        }
-    }
-    undo_mgr.push(op)?;
-    Ok(true)
+    let mut conn = db.get()?;
+    undo::redo(&mut conn, &undo_mgr, transcript_id.as_deref())
 }
 
 #[command]
-pub async fn can_undo(undo_mgr: State<'_, UndoManager>) -> Result<serde_json::Value, AppError> {
-    Ok(serde_json::json!({ "canUndo": undo_mgr.can_undo(), "canRedo": undo_mgr.can_redo() }))
+pub async fn can_undo(
+    transcript_id: Option<String>,
+    undo_mgr: State<'_, UndoManager>,
+) -> Result<serde_json::Value, AppError> {
+    let scope = transcript_id.as_deref();
+    Ok(serde_json::json!({
+        "canUndo": undo_mgr.can_undo(scope),
+        "canRedo": undo_mgr.can_redo(scope),
+    }))
 }

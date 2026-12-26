@@ -11,6 +11,8 @@ export interface UpdateInfo {
 interface UpdateState {
   appVersion: string | null;
   update: UpdateInfo | null;
+  /** The last check completed without error and found nothing. */
+  upToDate: boolean;
   checking: boolean;
   installing: boolean;
   error: string | null;
@@ -20,9 +22,13 @@ interface UpdateState {
   installUpdate: () => Promise<void>;
 }
 
+/** Counts the checks started, so that only the latest one is listened to. */
+let latestCheck = 0;
+
 export const useUpdateStore = create<UpdateState>((set) => ({
   appVersion: null,
   update: null,
+  upToDate: false,
   checking: false,
   installing: false,
   error: null,
@@ -37,12 +43,15 @@ export const useUpdateStore = create<UpdateState>((set) => ({
   },
 
   checkForUpdate: async () => {
-    set({ checking: true, error: null });
+    const check = ++latestCheck;
+    set({ checking: true, error: null, upToDate: false });
+    // An earlier check that answers after a later one was started is ignored:
+    // its failure or success says nothing about how things stand now.
     try {
       const update = await invoke<UpdateInfo | null>("check_for_update");
-      set({ update, checking: false });
+      if (check === latestCheck) set({ update, upToDate: !update, checking: false });
     } catch (err) {
-      set({ error: formatError(err), checking: false });
+      if (check === latestCheck) set({ error: formatError(err), checking: false });
     }
   },
 

@@ -11,12 +11,7 @@ interface SpeakerCountHintProps {
  * Number input with +/- buttons for specifying expected speaker count
  * before transcription begins.
  */
-export function SpeakerCountHint({
-  value,
-  onChange,
-  min = 1,
-  max = 10,
-}: SpeakerCountHintProps) {
+export function SpeakerCountHint({ value, onChange, min = 1, max = 10 }: SpeakerCountHintProps) {
   const handleDecrement = () => {
     if (value > min) {
       onChange(value - 1);
@@ -38,10 +33,7 @@ export function SpeakerCountHint({
   };
 
   return (
-    <div
-      data-testid="speaker-count-hint"
-      className="flex items-center gap-3"
-    >
+    <div data-testid="speaker-count-hint" className="flex items-center gap-3">
       <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <Users size={14} />
         <span>Expected Speakers</span>

@@ -1,8 +1,9 @@
 use crate::error::{AppError, NetworkErrorCode};
 use crate::settings::NetworkPolicy;
-use reqwest::{Client, RequestBuilder, Response};
+use reqwest::{Client, ClientBuilder, RequestBuilder, Response};
 use std::error::Error;
 use std::fmt;
+use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 use url::Host;
 
@@ -31,9 +32,23 @@ impl fmt::Display for RedirectBlocked {
 
 impl Error for RedirectBlocked {}
 
+/// The settings every client shares. Only place in the codebase allowed to call
+/// `Client::builder()`.
+#[allow(clippy::disallowed_methods)]
+fn client_builder() -> ClientBuilder {
+    Client::builder()
+        .user_agent("WhisperDesk/1.0")
+        .connect_timeout(std::time::Duration::from_secs(30))
+}
+
+fn build_client(builder: ClientBuilder) -> Result<Client, AppError> {
+    builder.build().map_err(|e| AppError::NetworkError {
+        code: NetworkErrorCode::ConnectionFailed,
+        message: format!("Failed to build HTTP client: {}", e),
+    })
+}
+
 impl NetworkGuard {
-    /// Only place in codebase allowed to call Client::builder()
-    #[allow(clippy::disallowed_methods)]
     pub fn new(policy: NetworkPolicy) -> Result<Self, AppError> {
         Self::with_shared_policy(Arc::new(RwLock::new(policy)), NetworkPolicy::AllowAll)
     }
@@ -44,17 +59,14 @@ impl NetworkGuard {
         Self::with_shared_policy(Arc::clone(&self.policy), NetworkPolicy::LocalOnly)
     }
 
-    #[allow(clippy::disallowed_methods)]
     fn with_shared_policy(
         policy: Arc<RwLock<NetworkPolicy>>,
         restriction: NetworkPolicy,
     ) -> Result<Self, AppError> {
         let redirect_policy = Arc::clone(&policy);
         let redirect_restriction = restriction.clone();
-        let client = Client::builder()
-            .user_agent("WhisperDesk/1.0")
-            .connect_timeout(std::time::Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+        let builder =
+            client_builder().redirect(reqwest::redirect::Policy::custom(move |attempt| {
                 let effective =
                     effective_policy(read_policy(&redirect_policy), redirect_restriction.clone());
                 if url_allowed_by_policy(attempt.url(), effective) {
@@ -63,25 +75,46 @@ impl NetworkGuard {
                     let url = attempt.url().to_string();
                     attempt.error(RedirectBlocked { url })
                 }
-            }))
-            .build()
-            .map_err(|e| AppError::NetworkError {
-                code: NetworkErrorCode::ConnectionFailed,
-                message: format!("Failed to build HTTP client: {}", e),
-            })?;
+            }));
         Ok(Self {
-            client,
+            client: build_client(builder)?,
             policy,
             restriction,
         })
     }
 
+    /// A guard for one destination. It shares this guard's policy, hands a
+    /// redirect response back to the caller instead of following it and, when
+    /// `pin` is given, connects that host name to those addresses without
+    /// looking it up again. A pinned client never uses a proxy: a proxy looks
+    /// the name up itself, so the addresses that were checked would not be the
+    /// ones connected to.
+    pub fn without_redirects(&self, pin: Option<(&str, &[SocketAddr])>) -> Result<Self, AppError> {
+        let mut builder = client_builder().redirect(reqwest::redirect::Policy::none());
+        if let Some((host, addresses)) = pin {
+            builder = builder.resolve_to_addrs(host, addresses).no_proxy();
+        }
+        Ok(Self {
+            client: build_client(builder)?,
+            policy: Arc::clone(&self.policy),
+            restriction: self.restriction.clone(),
+        })
+    }
+
+    /// Refuse `url` unless the policy in force allows it. [`request`](Self::request)
+    /// applies this to everything it sends; a caller that uses the network before
+    /// sending, for a name lookup, applies it first.
+    pub fn check_url(&self, url: &reqwest::Url) -> Result<(), AppError> {
+        let effective = effective_policy(self.policy(), self.restriction.clone());
+        if !url_allowed_by_policy(url, effective.clone()) {
+            return Err(policy_blocked_for_url(url, effective));
+        }
+        Ok(())
+    }
+
     pub async fn request(&self, req: RequestBuilder) -> Result<Response, AppError> {
         let built = req.build().map_err(network_request_error)?;
-        let effective = effective_policy(self.policy(), self.restriction.clone());
-        if !url_allowed_by_policy(built.url(), effective.clone()) {
-            return Err(policy_blocked_for_url(built.url(), effective));
-        }
+        self.check_url(built.url())?;
 
         self.client
             .execute(built)
@@ -418,6 +451,158 @@ mod tests {
         let result = guard.request(guard.client().get(url)).await;
         assert!(matches!(
             result,
+            Err(AppError::NetworkError {
+                code: NetworkErrorCode::PolicyBlocked,
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn without_redirects_hands_back_the_redirect_response() {
+        let target = spawn_http_server(200, "followed").await;
+        let url = spawn_redirect_server(&target).await;
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll)
+            .unwrap()
+            .without_redirects(None)
+            .unwrap();
+
+        let response = guard.request(guard.client().get(url)).await.unwrap();
+
+        assert_eq!(response.status().as_u16(), 302);
+    }
+
+    #[tokio::test]
+    async fn without_redirects_connects_a_pinned_name_to_the_given_address() {
+        let url = spawn_http_server(200, "OK").await;
+        let address: SocketAddr = url.trim_start_matches("http://").parse().unwrap();
+        // ".test" never resolves, so only the given address can answer.
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll)
+            .unwrap()
+            .without_redirects(Some(("pinned.test", &[address])))
+            .unwrap();
+
+        let request = guard
+            .client()
+            .get(format!("http://pinned.test:{}/", address.port()));
+        let response = guard.request(request).await.unwrap();
+
+        assert!(response.status().is_success());
+    }
+
+    /// Holds the address to reach, in the process that
+    /// `a_pinned_client_uses_no_proxy` starts.
+    const PROXY_PROBE: &str = "WHISPERDESK_TEST_PROXY_PROBE";
+    const PROXY_STATUS: u16 = 418;
+
+    /// Answer every connection with `status`, for as long as the process runs.
+    fn serve_forever(status: u16) -> SocketAddr {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0u8; 1024]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+        address
+    }
+
+    /// A proxy would look the name up itself and connect to whatever it finds.
+    /// The environment is read when a client is built, and changing it here
+    /// would reach the other tests, so the requests run in a process of their
+    /// own.
+    #[test]
+    fn a_pinned_client_uses_no_proxy() {
+        let target = serve_forever(200);
+        let proxy = format!("http://{}", serve_forever(PROXY_STATUS));
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "network::guard::tests::proxy_probe",
+                "--nocapture",
+            ])
+            .env(PROXY_PROBE, target.to_string());
+        for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            child.env(name, &proxy);
+        }
+        for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
+            child.env_remove(name);
+        }
+
+        let output = child.output().unwrap();
+
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && said.contains("proxy probe ran"),
+            "{said}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// The other process of `a_pinned_client_uses_no_proxy`. In an ordinary test
+    /// run it does nothing.
+    #[tokio::test]
+    async fn proxy_probe() {
+        let Ok(target) = std::env::var(PROXY_PROBE) else {
+            return;
+        };
+        let target: SocketAddr = target.parse().unwrap();
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+
+        // Without a pin the proxy from the environment is in use.
+        let plain = guard.without_redirects(None).unwrap();
+        let request = plain.client().get(format!("http://{target}/"));
+        let response = plain.request(request).await.unwrap();
+        assert_eq!(response.status().as_u16(), PROXY_STATUS);
+
+        let pinned = guard
+            .without_redirects(Some(("pinned.test", &[target])))
+            .unwrap();
+        let request = pinned
+            .client()
+            .get(format!("http://pinned.test:{}/", target.port()));
+        let response = pinned.request(request).await.unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+
+        println!("proxy probe ran");
+    }
+
+    #[tokio::test]
+    async fn without_redirects_keeps_the_policy_and_its_updates() {
+        let guard = NetworkGuard::new(NetworkPolicy::AllowAll).unwrap();
+        let single = guard.without_redirects(None).unwrap();
+        let local_child = guard
+            .restricted_to_local()
+            .unwrap()
+            .without_redirects(None)
+            .unwrap();
+
+        // The local-only restriction survives.
+        let blocked = local_child
+            .request(local_child.client().get("https://example.com"))
+            .await;
+        assert!(matches!(
+            blocked,
+            Err(AppError::NetworkError {
+                code: NetworkErrorCode::PolicyBlocked,
+                ..
+            })
+        ));
+
+        // A later change to the shared policy applies.
+        guard.set_policy(NetworkPolicy::Offline);
+        let blocked = single
+            .request(single.client().get("http://127.0.0.1"))
+            .await;
+        assert!(matches!(
+            blocked,
             Err(AppError::NetworkError {
                 code: NetworkErrorCode::PolicyBlocked,
                 ..

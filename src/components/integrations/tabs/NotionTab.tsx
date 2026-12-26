@@ -33,6 +33,7 @@ export function NotionTab({
   clearStatus,
   setSaving,
   setTesting,
+  secretsRuledOutBy,
 }: TabSharedProps) {
   const { t } = useTranslation();
   const [notionApiKey, setNotionApiKey] = useState("");
@@ -91,18 +92,23 @@ export function NotionTab({
     <>
       <div className="space-y-1.5">
         <label className="text-sm font-medium">{t("integrations.step_api_key")}</label>
-        <p className="text-xs text-muted-foreground">{t("integrations.keychain_hint")}</p>
+        {!secretsRuledOutBy && (
+          <p className="text-xs text-muted-foreground">{t("integrations.keychain_hint")}</p>
+        )}
         <div className="flex gap-2">
           <input
             type="password"
             value={notionApiKey}
             onChange={(e) => setNotionApiKey(e.target.value)}
             placeholder="ntn_..."
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+            disabled={!!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
+            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
           />
           <button
             onClick={handleSaveNotionKey}
-            disabled={!notionApiKey.trim() || isLoading}
+            disabled={!notionApiKey.trim() || isLoading || !!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("integrations.save_key")}
@@ -115,15 +121,18 @@ export function NotionTab({
           type="text"
           value={notionDbId}
           onChange={(e) => setNotionDbId(e.target.value)}
-          placeholder="e.g. 8a2b3c4d5e6f..."
-          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+          placeholder={t("integrations.database_id_example")}
+          disabled={!!secretsRuledOutBy}
+          aria-describedby={secretsRuledOutBy}
+          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
         />
       </div>
       <div className="space-y-1.5">
         <label className="text-sm font-medium">{t("integrations.step_test")}</label>
         <button
           onClick={handleTestNotion}
-          disabled={isLoading || !notionDbId.trim()}
+          disabled={isLoading || !notionDbId.trim() || !!secretsRuledOutBy}
+          aria-describedby={secretsRuledOutBy}
           className="flex w-full items-center justify-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
           {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}

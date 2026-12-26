@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { TranscriptionCompletePayload, BackendFallbackPayload } from "@/lib/types";
@@ -11,14 +12,16 @@ interface Stats {
 }
 
 export function PerformanceBar({ transcriptId }: { transcriptId?: string }) {
+  const { t } = useTranslation();
   const [stats, setStats] = useState<Stats | null>(null);
-  const [fallbackMessage, setFallbackMessage] = useState<string | null>(null);
+  // The backends rather than a sentence, so the notice follows the language.
+  const [fallback, setFallback] = useState<{ requested: string; actual: string } | null>(null);
 
   useEffect(() => {
     let disposed = false;
     let eventGeneration = 0;
     setStats(null);
-    setFallbackMessage(null);
+    setFallback(null);
 
     const completeListener = listen<TranscriptionCompletePayload>(
       "transcription:complete",
@@ -32,7 +35,7 @@ export function PerformanceBar({ transcriptId }: { transcriptId?: string }) {
           wallTimeMs: event.payload.wallTimeMs,
           transcriptId: event.payload.transcriptId,
         });
-        setFallbackMessage(null);
+        setFallback(null);
       }
     );
 
@@ -42,9 +45,10 @@ export function PerformanceBar({ transcriptId }: { transcriptId?: string }) {
         if (disposed) return;
         if (transcriptId && event.payload.transcriptId !== transcriptId) return;
         eventGeneration += 1;
-        setFallbackMessage(
-          `${formatBackend(event.payload.requestedBackend)} unavailable — using ${formatBackend(event.payload.actualBackend)}`
-        );
+        setFallback({
+          requested: formatBackend(event.payload.requestedBackend),
+          actual: formatBackend(event.payload.actualBackend),
+        });
       }
     );
 
@@ -73,19 +77,19 @@ export function PerformanceBar({ transcriptId }: { transcriptId?: string }) {
     };
   }, [transcriptId]);
 
-  if (!stats && !fallbackMessage) return null;
+  if (!stats && !fallback) return null;
 
   return (
     <div className="flex flex-col gap-1 mt-2">
-      {fallbackMessage && (
-        <div className="text-xs text-yellow-600 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-950/30 border border-yellow-200 dark:border-yellow-800 rounded px-3 py-1.5">
-          ⚠ {fallbackMessage}
+      {fallback && (
+        <div className="text-xs text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-950/30 border border-yellow-200 dark:border-yellow-800 rounded px-3 py-1.5">
+          ⚠ {t("performance.fallback", fallback)}
         </div>
       )}
       {stats && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded px-3 py-1.5">
           <span className="font-mono font-medium text-foreground">
-            {stats.realtimeFactor.toFixed(1)}x realtime
+            {t("performance.realtime", { factor: stats.realtimeFactor.toFixed(1) })}
           </span>
           <span>·</span>
           <span>{formatBackend(stats.backendUsed)}</span>

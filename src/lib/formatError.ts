@@ -1,3 +1,5 @@
+import i18n from "@/i18n";
+
 /**
  * Turn Tauri's structured command errors into something useful to a person.
  *
@@ -30,5 +32,5 @@ export function formatError(error: unknown): string {
     }
   }
 
-  return "Unknown error";
+  return i18n.t("common.unknown_error");
 }

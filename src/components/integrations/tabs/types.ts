@@ -8,4 +8,6 @@ export interface TabSharedProps {
   clearStatus: () => void;
   setSaving: (saving: boolean) => void;
   setTesting: (testing: boolean) => void;
+  /** Set when secrets cannot be saved here: the id of the notice saying so. */
+  secretsRuledOutBy?: string;
 }

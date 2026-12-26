@@ -3,5 +3,5 @@
   "identifier": "floating-recorder",
   "description": "Least-privilege IPC capability for the floating recorder webview",
   "windows": ["float"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

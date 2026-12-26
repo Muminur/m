@@ -4,10 +4,13 @@
  * Serves Tauri-compatible update manifests by proxying the latest
  * published GitHub Release for the correct platform and architecture.
  *
- * Request path: /:target/:arch/:current_version
+ * Request: GET (or HEAD) /:target/:arch/:current_version
  *   target  — "darwin" | "windows"
  *   arch    — "aarch64" | "x86_64"
- *   current_version — e.g. "1.0.0"
+ *   current_version — SemVer, e.g. "1.0.0"
+ *
+ * Answers 200 with the manifest, 204 when there is no update, 400/404/405 to a
+ * bad request and 502 when GitHub fails or sends something unusable.
  *
  * Deploy: wrangler deploy
  * Local dev: wrangler dev
@@ -53,17 +56,20 @@ function getAssetPatterns(target: string): { bundle: RegExp; sig: RegExp } {
   }
 }
 
-/** Normalize arch variants: Tauri sends "x86_64"; NSIS bundles use "x64". */
-function archVariants(arch: string): string[] {
-  if (arch === "x86_64") return ["x86_64", "x64"];
-  if (arch === "x64") return ["x64", "x86_64"];
+/**
+ * The names release assets use for each supported architecture: Tauri sends
+ * "x86_64", NSIS bundles say "x64". Nothing else is looked for in an asset name,
+ * or any word that occurs in one would pass for an architecture.
+ */
+const ARCH_NAMES = new Map<string, string[]>([
+  ["x86_64", ["x86_64", "x64"]],
+  ["x64", ["x64", "x86_64"]],
   // aarch64 on Windows: not yet in release matrix, but handled correctly when added
-  return [arch];
-}
+  ["aarch64", ["aarch64"]],
+]);
 
-function filterByArch(assets: GitHubAsset[], arch: string): GitHubAsset[] {
-  const variants = archVariants(arch);
-  return assets.filter((a) => variants.some((v) => a.name.includes(v)));
+function filterByArch(assets: GitHubAsset[], archNames: string[]): GitHubAsset[] {
+  return assets.filter((a) => archNames.some((name) => a.name.includes(name)));
 }
 
 interface SemVer {
@@ -133,6 +139,29 @@ function compareSemVer(left: string, right: string): number | null {
   return 0;
 }
 
+/** The version a path segment names, or null. Tauri sends "+" as "%2B". */
+function readVersion(segment: string): string | null {
+  try {
+    const version = decodeURIComponent(segment);
+    return parseSemVer(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether GitHub's reply has everything a manifest is built from. */
+function isUsableRelease(value: unknown): value is GitHubRelease {
+  const release = value as Partial<GitHubRelease> | null;
+  return (
+    typeof release?.tag_name === "string" &&
+    parseSemVer(release.tag_name) !== null &&
+    Array.isArray(release.assets) &&
+    release.assets.every(
+      (a) => typeof a?.name === "string" && typeof a.browser_download_url === "string"
+    )
+  );
+}
+
 function noContentResponse(): Response {
   return new Response(null, {
     status: 204,
@@ -151,21 +180,40 @@ function jsonResponse(body: unknown, status: number, extra?: Record<string, stri
   });
 }
 
+/** A 502 that tells the client nothing about the cause; the Worker logs do. */
+function badGateway(error: string, cause: unknown): Response {
+  console.error(error, cause);
+  return jsonResponse({ error }, 502);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
+    }
+
     const url = new URL(request.url);
     const parts = url.pathname.split("/").filter(Boolean);
 
-    if (parts.length < 3) {
+    if (parts.length !== 3) {
       return jsonResponse({ error: "Usage: /:target/:arch/:current_version" }, 400);
     }
 
-    const [target, arch, currentVersion] = parts;
+    // All of the request is checked before GitHub, and its rate limit, is used.
+    const [target, arch, versionSegment] = parts;
     let patterns: ReturnType<typeof getAssetPatterns>;
     try {
       patterns = getAssetPatterns(target);
     } catch {
       return jsonResponse({ error: `Unsupported target: ${target}` }, 404);
+    }
+    const archNames = ARCH_NAMES.get(arch);
+    if (!archNames) {
+      return jsonResponse({ error: `Unsupported architecture: ${arch}` }, 404);
+    }
+    const currentVersion = readVersion(versionSegment);
+    if (currentVersion === null) {
+      return jsonResponse({ error: "Invalid current version" }, 400);
     }
 
     const ghHeaders: Record<string, string> = {
@@ -176,22 +224,29 @@ export default {
       ghHeaders["Authorization"] = `Bearer ${env.GITHUB_TOKEN}`;
     }
 
-    const ghResponse = await fetch(
-      `https://api.github.com/repos/${env.GITHUB_REPO}/releases/latest`,
-      { headers: ghHeaders }
-    );
+    // Do NOT forward GitHub error bodies — they may leak token scopes or rate-limit info
+    const releaseError = "Failed to fetch release info";
+    let release: unknown;
+    try {
+      const ghResponse = await fetch(
+        `https://api.github.com/repos/${env.GITHUB_REPO}/releases/latest`,
+        { headers: ghHeaders }
+      );
 
-    // 404 from GitHub means no published release exists yet (drafts are excluded)
-    if (ghResponse.status === 404) {
-      return noContentResponse();
+      // 404 from GitHub means no published release exists yet (drafts are excluded)
+      if (ghResponse.status === 404) {
+        return noContentResponse();
+      }
+      if (!ghResponse.ok) {
+        return badGateway(releaseError, `GitHub answered ${ghResponse.status}`);
+      }
+      release = await ghResponse.json();
+    } catch (error) {
+      return badGateway(releaseError, error);
     }
-
-    if (!ghResponse.ok) {
-      // Do NOT forward GitHub error bodies — they may leak token scopes or rate-limit info
-      return jsonResponse({ error: "Failed to fetch release info" }, 502);
+    if (!isUsableRelease(release)) {
+      return badGateway(releaseError, "GitHub sent an unusable release");
     }
-
-    const release: GitHubRelease = await ghResponse.json();
     const version = release.tag_name.replace(/^v/, "");
 
     // A dynamic updater endpoint must return 204 when this client is already
@@ -203,7 +258,7 @@ export default {
       return noContentResponse();
     }
 
-    const archAssets = filterByArch(release.assets, arch);
+    const archAssets = filterByArch(release.assets, archNames);
     const bundleAsset = archAssets.find((a) => patterns.bundle.test(a.name));
     const expectedSignatureName = bundleAsset ? `${bundleAsset.name}.sig` : null;
     const sigAsset = expectedSignatureName
@@ -225,14 +280,23 @@ export default {
     }
 
     // Fetch the signature text (small file, ~100 bytes)
-    const sigResponse = await fetch(sigAsset.browser_download_url, {
-      headers: { "User-Agent": "WhisperDesk-Updater/1.0" },
-      redirect: "follow",
-    });
-    if (!sigResponse.ok) {
-      return jsonResponse({ error: `Failed to fetch update signature for ${target}/${arch}` }, 502);
+    const signatureError = `Failed to fetch update signature for ${target}/${arch}`;
+    let signature: string;
+    try {
+      const sigResponse = await fetch(sigAsset.browser_download_url, {
+        headers: { "User-Agent": "WhisperDesk-Updater/1.0" },
+        redirect: "follow",
+      });
+      if (!sigResponse.ok) {
+        return badGateway(signatureError, `The download answered ${sigResponse.status}`);
+      }
+      signature = (await sigResponse.text()).trim();
+    } catch (error) {
+      return badGateway(signatureError, error);
     }
-    const signature = (await sigResponse.text()).trim();
+    if (!signature) {
+      return badGateway(signatureError, "The signature file is empty");
+    }
 
     const updatePayload = {
       version,

@@ -255,4 +255,24 @@ describe("BatchDashboard", () => {
     });
     expect(cancelJobMock).toHaveBeenCalledWith("job-1");
   });
+
+  it.each([
+    [4200, 1, "~4 s remaining"],
+    [30_000, 5, "~2:30 remaining"],
+    [200, 1, "~0 s remaining"],
+  ])(
+    "estimates the time left, at %i ms an item with %i to go",
+    async (processingMs, left, shown) => {
+      const job = makeJobWithItems("job-1", "Running");
+      const [first, second] = job.items;
+      job.items = [
+        { ...first, status: "Completed", progress: 100, processingMs },
+        ...Array.from({ length: left }, (_, i) => ({ ...second, id: `job-1-left-${i}` })),
+      ];
+
+      await renderWithJobs([job]);
+
+      expect(screen.getByText(shown)).toBeInTheDocument();
+    }
+  );
 });

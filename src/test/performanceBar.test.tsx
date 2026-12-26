@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { PerformanceBar } from "@/components/transcription/PerformanceBar";
+import "@/i18n";
 
 const mockInvoke = vi.fn();
 const listeners = new Map<string, (event: { payload: never }) => void>();

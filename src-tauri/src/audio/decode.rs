@@ -24,6 +24,30 @@ pub fn is_supported_format(path: &Path) -> bool {
     )
 }
 
+/// Refuse a path whose name does not say it is audio that can be decoded.
+pub fn ensure_supported_format(path: &Path) -> Result<(), AppError> {
+    if is_supported_format(path) {
+        return Ok(());
+    }
+    Err(AppError::AudioError {
+        code: AudioErrorCode::UnsupportedFormat,
+        message: format!(
+            "Unsupported audio format: {:?}. Supported: mp3, wav, m4a, flac, ogg, oga",
+            path.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("unknown")
+        ),
+    })
+}
+
+/// [`ensure_supported_format`] for a file that is about to be given out. The
+/// file the path resolves to must pass as well: a link with an audio name may
+/// point anywhere.
+pub fn ensure_supported_audio_file(path: &Path) -> Result<(), AppError> {
+    ensure_supported_format(path)?;
+    ensure_supported_format(&std::fs::canonicalize(path)?)
+}
+
 pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::DecoderOptions;
@@ -33,17 +57,7 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
 
-    if !is_supported_format(path) {
-        return Err(AppError::AudioError {
-            code: AudioErrorCode::UnsupportedFormat,
-            message: format!(
-                "Unsupported audio format: {:?}. Supported: mp3, wav, m4a, flac, ogg, oga",
-                path.extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("unknown")
-            ),
-        });
-    }
+    ensure_supported_format(path)?;
 
     let file = std::fs::File::open(path).map_err(|e| AppError::AudioError {
         code: AudioErrorCode::DecodeFailure,
@@ -82,12 +96,6 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
         })?;
 
     let track_id = track.id;
-    let sample_rate = track.codec_params.sample_rate.unwrap_or(44100);
-    let channels = track
-        .codec_params
-        .channels
-        .map(|c| c.count() as u16)
-        .unwrap_or(1);
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
@@ -97,6 +105,9 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
         })?;
 
     let mut all_samples: Vec<f32> = Vec::new();
+    // Sample rate and channel count as reported by the decoder. The container
+    // is not reliable here: MP4 never states the channel count of AAC tracks.
+    let mut stream_format: Option<(u32, u16)> = None;
 
     loop {
         let packet = match format.next_packet() {
@@ -119,7 +130,28 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
                 let spec = *decoded.spec();
                 let mut sample_buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
                 sample_buf.copy_interleaved_ref(decoded);
-                all_samples.extend_from_slice(sample_buf.samples());
+
+                let packet_channels = spec.channels.count() as u16;
+                let (rate, channels) = *stream_format.get_or_insert((spec.rate, packet_channels));
+                if spec.rate != rate {
+                    return Err(AppError::AudioError {
+                        code: AudioErrorCode::DecodeFailure,
+                        message: format!(
+                            "Sample rate changes mid-file ({} Hz to {} Hz), which is not supported",
+                            rate, spec.rate
+                        ),
+                    });
+                }
+                if packet_channels == channels {
+                    all_samples.extend_from_slice(sample_buf.samples());
+                } else {
+                    append_with_channel_count(
+                        &mut all_samples,
+                        sample_buf.samples(),
+                        packet_channels,
+                        channels,
+                    );
+                }
             }
             Err(SymphoniaError::IoError(_)) => break,
             Err(SymphoniaError::DecodeError(e)) => {
@@ -135,6 +167,7 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
         }
     }
 
+    let (sample_rate, channels) = stream_format.unwrap_or((0, 0));
     let duration_ms = if sample_rate > 0 && channels > 0 {
         let total_samples_per_channel = all_samples.len() as u64 / channels as u64;
         (total_samples_per_channel * 1000) / sample_rate as u64
@@ -160,6 +193,33 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
     })
 }
 
+/// Append interleaved samples whose channel count differs from the rest of the
+/// stream: each frame is averaged and repeated for every expected channel.
+fn append_with_channel_count(output: &mut Vec<f32>, samples: &[f32], from: u16, to: u16) {
+    for frame in samples.chunks(from.max(1) as usize) {
+        let average = frame.iter().sum::<f32>() / frame.len() as f32;
+        output.extend(std::iter::repeat_n(average, to as usize));
+    }
+}
+
+/// Average interleaved frames down to mono inside the existing allocation, so
+/// long recordings never hold a second full-length native-rate buffer.
+fn downmix_to_mono(mut samples: Vec<f32>, channels: u16) -> Vec<f32> {
+    let channels = channels.max(1) as usize;
+    if channels == 1 {
+        return samples;
+    }
+    let frames = samples.len().div_ceil(channels);
+    for frame in 0..frames {
+        let start = frame * channels;
+        let end = (start + channels).min(samples.len());
+        let sum: f32 = samples[start..end].iter().sum();
+        samples[frame] = sum / (end - start) as f32;
+    }
+    samples.truncate(frames);
+    samples
+}
+
 /// Resample and convert to mono 16kHz f32 PCM for whisper-rs.
 ///
 /// Whisper was trained on properly resampled 16kHz mono audio. Feeding it
@@ -168,28 +228,27 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AppError> {
 /// the new Nyquist (8kHz) fold back into the speech band as aliasing noise.
 /// We use rubato's sinc-windowed resampler which includes a proper low-pass
 /// anti-alias filter.
-pub fn resample_to_whisper(decoded: &DecodedAudio) -> Result<Vec<f32>, AppError> {
+///
+/// Takes the decoded audio by value so the native-rate buffer is freed before
+/// the caller starts inference.
+pub fn resample_to_whisper(decoded: DecodedAudio) -> Result<Vec<f32>, AppError> {
+    let sample_rate = decoded.sample_rate;
+
     // Step 1: Convert to mono by averaging channels
-    let mono: Vec<f32> = if decoded.channels == 1 {
-        decoded.samples.clone()
-    } else {
-        decoded
-            .samples
-            .chunks(decoded.channels as usize)
-            .map(|frame| frame.iter().sum::<f32>() / frame.len() as f32)
-            .collect()
-    };
+    let mut mono = downmix_to_mono(decoded.samples, decoded.channels);
 
     log_pcm_stats("post-mono mix", &mono);
 
     // Step 2: Resample to 16000 Hz if needed (skip if already 16kHz)
     const TARGET_RATE: u32 = 16000;
-    if decoded.sample_rate == TARGET_RATE {
+    if sample_rate == TARGET_RATE {
+        mono.shrink_to_fit();
         log_pcm_stats("resample_to_whisper (no resample)", &mono);
         return Ok(mono);
     }
 
-    let mut resampled = resample_sinc(&mono, decoded.sample_rate, TARGET_RATE)?;
+    let mut resampled = resample_sinc(&mono, sample_rate, TARGET_RATE)?;
+    drop(mono);
     // Sinc interpolation can ring/overshoot past [-1, 1] (Gibbs phenomenon).
     // Whisper expects normalized samples in [-1, 1]; out-of-range values can
     // degrade transcription. Hard-clip to be safe — also report how many
@@ -424,8 +483,9 @@ mod tests {
             channels: 1,
             duration_ms: 250,
         };
-        let result = resample_to_whisper(&audio).unwrap();
-        assert_eq!(result, audio.samples);
+        let expected = audio.samples.clone();
+        let result = resample_to_whisper(audio).unwrap();
+        assert_eq!(result, expected);
     }
 
     #[test]
@@ -437,10 +497,63 @@ mod tests {
             channels: 2,
             duration_ms: 250,
         };
-        let result = resample_to_whisper(&audio).unwrap();
+        let result = resample_to_whisper(audio).unwrap();
         assert_eq!(result.len(), 4);
         for &s in &result {
             assert!((s - 0.5).abs() < 1e-6);
         }
+    }
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(name)
+    }
+
+    /// One second of 44.1 kHz stereo AAC-LC: 440 Hz left, 880 Hz right. The
+    /// MP4 container carries no channel count for AAC, only the codec does.
+    #[test]
+    fn stereo_aac_reports_decoded_channel_count() {
+        let audio = decode_file(&fixture("stereo_aac.m4a")).unwrap();
+        assert_eq!(audio.channels, 2);
+        assert_eq!(audio.sample_rate, 44100);
+        assert!(
+            audio.duration_ms.abs_diff(1000) <= 100,
+            "duration was {} ms",
+            audio.duration_ms
+        );
+    }
+
+    #[test]
+    fn mono_audio_is_moved_not_copied() {
+        let samples = vec![0.25_f32; 4096];
+        let allocation = samples.as_ptr();
+        let result = resample_to_whisper(DecodedAudio {
+            samples,
+            sample_rate: 16000,
+            channels: 1,
+            duration_ms: 256,
+        })
+        .unwrap();
+        assert_eq!(result.len(), 4096);
+        assert_eq!(result.as_ptr(), allocation, "native buffer was cloned");
+    }
+
+    #[test]
+    fn downmix_averages_a_trailing_partial_frame() {
+        let mono = downmix_to_mono(vec![1.0, 0.0, 0.5, 0.25, 0.8], 2);
+        assert_eq!(mono, vec![0.5, 0.375, 0.8]);
+    }
+
+    #[test]
+    fn packets_with_another_channel_count_keep_the_frame_count() {
+        let mut output = vec![0.1, 0.2];
+        append_with_channel_count(&mut output, &[0.5, -0.5], 1, 2);
+        assert_eq!(output, vec![0.1, 0.2, 0.5, 0.5, -0.5, -0.5]);
+
+        let mut output = Vec::new();
+        append_with_channel_count(&mut output, &[1.0, 0.0, 0.5, 0.5], 2, 1);
+        assert_eq!(output, vec![0.5, 0.5]);
     }
 }

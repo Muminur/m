@@ -21,6 +21,8 @@ vi.mock("react-i18next", () => ({
     t: (key: string, fallback?: string) => fallback ?? key,
     i18n: { language: "en", changeLanguage: vi.fn() },
   }),
+  // The app's i18n setup, which the layout's imports reach, needs it.
+  initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
 // Mock stores that initialize on mount
@@ -54,8 +56,26 @@ vi.mock("@/stores/libraryStore", () => {
   return { useLibraryStore };
 });
 
+const MAC_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+const WINDOWS_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/131.0";
+const LINUX_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0";
+
+/** Render the layout as the webview of the given system would. */
+function renderOn(userAgent: string) {
+  vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
+  return render(
+    <MemoryRouter initialEntries={["/library"]}>
+      <Layout />
+    </MemoryRouter>
+  );
+}
+
 describe("Layout", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
   });
 
@@ -85,14 +105,33 @@ describe("Layout", () => {
   });
 
   it("renders the macOS titlebar drag region", () => {
-    const { container } = render(
-      <MemoryRouter initialEntries={["/library"]}>
-        <Layout />
-      </MemoryRouter>
-    );
+    const { container } = renderOn(MAC_AGENT);
 
-    const dragRegion = container.querySelector(".drag-region");
-    expect(dragRegion).toBeInTheDocument();
+    const strips = [...container.querySelectorAll("[data-tauri-drag-region]")];
+    // One above each pane: sidebar, list and detail.
+    expect(strips.map((strip) => strip.parentElement?.tagName)).toEqual(["ASIDE", "DIV", "MAIN"]);
+    for (const strip of strips) {
+      expect(strip.getAttribute("data-tauri-drag-region")).not.toBe("false");
+      // Tauri looks at the pointer target only: the strip has to be it.
+      expect(strip).toBeEmptyDOMElement();
+      expect(strip).not.toHaveClass("pointer-events-none");
+      // It takes its own space above the pane, so it can never cover a control,
+      // also after the pane has been scrolled.
+      expect(strip).not.toHaveClass("fixed");
+      expect(strip).not.toHaveClass("absolute");
+      expect(strip.nextElementSibling).not.toBeNull();
+    }
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(container.querySelectorAll(".cursor-col-resize")).toHaveLength(2);
+  });
+
+  it.each([
+    ["Windows", WINDOWS_AGENT],
+    ["Linux", LINUX_AGENT],
+  ])("leaves the window to the native title bar on %s", (_name, userAgent) => {
+    const { container } = renderOn(userAgent);
+
+    expect(container.querySelector("[data-tauri-drag-region], .drag-region")).toBeNull();
   });
 
   it("renders navigation links in the sidebar", () => {

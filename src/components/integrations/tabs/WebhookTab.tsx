@@ -33,10 +33,14 @@ export function WebhookTab({
   clearStatus,
   setSaving,
   setTesting,
+  secretsRuledOutBy,
 }: TabSharedProps) {
   const { t } = useTranslation();
   const [webhookUrl, setWebhookUrl] = useState(() => getStored(LS_KEY_URL));
   const [webhookSecret, setWebhookSecret] = useState("");
+  // A webhook needs no secret: without secure storage it is sent unsigned. So
+  // the address is of no use only when there is no transcript to send either.
+  const addressRuledOutBy = transcriptId ? undefined : secretsRuledOutBy;
 
   const handleSaveWebhookSecret = async () => {
     if (!webhookSecret.trim()) return;
@@ -96,7 +100,9 @@ export function WebhookTab({
           value={webhookUrl}
           onChange={(e) => setWebhookUrl(e.target.value)}
           placeholder="https://example.com/webhook"
-          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+          disabled={!!addressRuledOutBy}
+          aria-describedby={addressRuledOutBy}
+          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
         />
       </div>
       <div className="space-y-1.5">
@@ -108,11 +114,14 @@ export function WebhookTab({
             value={webhookSecret}
             onChange={(e) => setWebhookSecret(e.target.value)}
             placeholder={t("integrations.secret_placeholder")}
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+            disabled={!!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
+            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
           />
           <button
             onClick={handleSaveWebhookSecret}
-            disabled={!webhookSecret.trim() || isLoading}
+            disabled={!webhookSecret.trim() || isLoading || !!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("integrations.save_secret")}
@@ -123,7 +132,8 @@ export function WebhookTab({
         <label className="text-sm font-medium">{t("integrations.step_test")}</label>
         <button
           onClick={handleTestWebhook}
-          disabled={isLoading || !webhookUrl.trim()}
+          disabled={isLoading || !webhookUrl.trim() || !!addressRuledOutBy}
+          aria-describedby={addressRuledOutBy}
           className="flex w-full items-center justify-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
           {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}

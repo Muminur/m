@@ -1,52 +1,86 @@
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
+import { ConfirmDialogHost } from "./ConfirmDialog";
 import { LibraryList } from "../library/LibraryList";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+
+/**
+ * macOS draws the title bar over the page (tauri.conf.json: titleBarStyle
+ * "Overlay"), so the page has to say where the window can be dragged. Windows
+ * and Linux keep their native title bar.
+ */
+function hasOverlayTitleBar(): boolean {
+  return /Macintosh|Mac OS X/.test(navigator.userAgent);
+}
 
 export function Layout() {
   const [sidebarWidth, setSidebarWidth] = useState(220);
   const [listWidth, setListWidth] = useState(300);
+  const overlayTitleBar = hasOverlayTitleBar();
+  const paneColumn = overlayTitleBar ? "flex flex-col " : "";
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background">
-      {/* macOS titlebar drag region */}
-      <div className="drag-region fixed top-0 left-0 right-0 h-8 z-50 pointer-events-none" />
-
+    <div
+      className={`flex h-screen w-screen overflow-hidden bg-background ${
+        // The sidebar and the page headers pad their top to clear the title
+        // bar. The drag strips take that space over.
+        overlayTitleBar ? "[&_nav.pt-8]:pt-0 [&_.pt-10]:pt-2" : ""
+      }`}
+    >
       {/* Pane 1: Sidebar */}
       <aside
-        className="flex-none border-r border-sidebar-border bg-[hsl(var(--sidebar-bg))] overflow-hidden"
+        className={`${paneColumn}flex-none border-r border-sidebar-border bg-[hsl(var(--sidebar-bg))] overflow-hidden`}
         style={{ width: sidebarWidth }}
       >
-        <Sidebar />
+        <Pane overlayTitleBar={overlayTitleBar}>
+          <Sidebar />
+        </Pane>
       </aside>
 
       {/* Resize handle 1 */}
       <ResizeHandle
-        onDrag={(delta) =>
-          setSidebarWidth((w) => Math.min(400, Math.max(160, w + delta)))
-        }
+        onDrag={(delta) => setSidebarWidth((w) => Math.min(400, Math.max(160, w + delta)))}
       />
 
       {/* Pane 2: List panel */}
       <div
-        className="flex-none border-r border-border overflow-hidden"
+        className={`${paneColumn}flex-none border-r border-border overflow-hidden`}
         style={{ width: listWidth }}
       >
-        <LibraryList />
+        <Pane overlayTitleBar={overlayTitleBar}>
+          <LibraryList />
+        </Pane>
       </div>
 
       {/* Resize handle 2 */}
       <ResizeHandle
-        onDrag={(delta) =>
-          setListWidth((w) => Math.min(600, Math.max(200, w + delta)))
-        }
+        onDrag={(delta) => setListWidth((w) => Math.min(600, Math.max(200, w + delta)))}
       />
 
       {/* Pane 3: Detail panel */}
       <main className="flex-1 overflow-hidden flex flex-col min-w-0">
-        <Outlet />
+        <Pane overlayTitleBar={overlayTitleBar}>
+          <Outlet />
+        </Pane>
       </main>
+
+      <ConfirmDialogHost />
     </div>
+  );
+}
+
+/**
+ * A pane's content. Under an overlay title bar it starts with its share of the
+ * drag strip: empty, because Tauri looks at the pointer target only, and in the
+ * layout flow, so it never lies over a control.
+ */
+function Pane({ overlayTitleBar, children }: { overlayTitleBar: boolean; children: ReactNode }) {
+  if (!overlayTitleBar) return children;
+  return (
+    <>
+      <div data-tauri-drag-region className="h-8 flex-none" />
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+    </>
   );
 }
 

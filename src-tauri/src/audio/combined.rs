@@ -78,6 +78,11 @@ impl CombinedCapture {
         self.mic.get_level_db()
     }
 
+    /// Why the microphone half stopped by itself, if it did.
+    pub fn failure(&self) -> Option<mic::CaptureFailure> {
+        self.mic.failure()
+    }
+
     pub fn duration_ms(&self) -> u64 {
         self.mic.duration_ms()
     }

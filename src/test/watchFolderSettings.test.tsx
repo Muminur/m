@@ -23,11 +23,17 @@ vi.mock("sonner", () => ({
   toast: { error: (...args: unknown[]) => toastErrorMock(...args) },
 }));
 vi.mock("@/stores/settingsStore", () => ({
-  useSettingsStore: () => ({ settings, updateSettings: updateSettingsMock }),
+  useSettingsStore: Object.assign(() => ({ settings, updateSettings: updateSettingsMock }), {
+    getState: () => ({ settings }),
+  }),
 }));
 vi.mock("@/stores/modelStore", () => ({
   useModelStore: () => ({ models, loadModels: loadModelsMock }),
 }));
+
+/** Calls that change what the backend watches. */
+const watcherCalls = () =>
+  invokeMock.mock.calls.filter(([command]) => command !== "list_watch_folders");
 
 const baseModel: WhisperModel = {
   id: "base",
@@ -68,7 +74,9 @@ describe("WatchFolderSettings", () => {
       },
     ];
     openMock.mockResolvedValue(null);
-    invokeMock.mockResolvedValue(undefined);
+    invokeMock.mockImplementation((command: string) =>
+      Promise.resolve(command === "list_watch_folders" ? [] : undefined)
+    );
     updateSettingsMock.mockResolvedValue(undefined);
   });
 
@@ -137,17 +145,20 @@ describe("WatchFolderSettings", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add Folder" }));
     });
 
-    expect(invokeMock).toHaveBeenNthCalledWith(1, "add_watch_folder", {
-      folderPath: "/Users/test/New Audio",
-    });
-    expect(invokeMock).toHaveBeenNthCalledWith(2, "remove_watch_folder", {
-      folderPath: "/Users/test/New Audio",
-    });
-    expect(toastErrorMock).toHaveBeenCalledWith("Could not watch folder: settings full");
+    expect(watcherCalls()).toEqual([
+      ["add_watch_folder", { folderPath: "/Users/test/New Audio" }],
+      ["remove_watch_folder", { folderPath: "/Users/test/New Audio" }],
+    ]);
+    // The settings store says the save failed (settingsSaveFailure.test.tsx).
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
   it("keeps persisted settings when stopping a native watcher fails", async () => {
-    invokeMock.mockRejectedValueOnce(new Error("watcher busy"));
+    invokeMock.mockImplementation((command: string) =>
+      command === "remove_watch_folder"
+        ? Promise.reject(new Error("watcher busy"))
+        : Promise.resolve([])
+    );
     render(<WatchFolderSettings />);
 
     await act(async () => {

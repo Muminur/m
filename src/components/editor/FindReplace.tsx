@@ -156,20 +156,22 @@ export function FindReplace({
             setOperationError(null);
           }}
           aria-pressed={caseSensitive}
-          aria-label="Case sensitive"
+          aria-label={t("editor.case_sensitive")}
           className={`p-1 rounded ${caseSensitive ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
-          title="Case sensitive"
+          title={t("editor.case_sensitive")}
         >
           <CaseSensitive size={14} />
         </button>
         <span className="text-xs text-muted-foreground min-w-[60px] text-center">
-          {matches.length > 0 ? `${normalizedMatchIndex + 1}/${matches.length}` : "No results"}
+          {matches.length > 0
+            ? `${normalizedMatchIndex + 1}/${matches.length}`
+            : t("editor.no_results")}
         </span>
         <button
           type="button"
           onClick={() => moveMatch(-1)}
           disabled={matches.length === 0}
-          aria-label="Previous match"
+          aria-label={t("editor.previous_match")}
           className="p-1 rounded hover:bg-accent disabled:opacity-40"
         >
           <ChevronUp size={14} />
@@ -178,7 +180,7 @@ export function FindReplace({
           type="button"
           onClick={() => moveMatch(1)}
           disabled={matches.length === 0}
-          aria-label="Next match"
+          aria-label={t("editor.next_match")}
           className="p-1 rounded hover:bg-accent disabled:opacity-40"
         >
           <ChevronDown size={14} />
@@ -186,7 +188,7 @@ export function FindReplace({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close find and replace"
+          aria-label={t("editor.close_find")}
           className="p-1 rounded hover:bg-accent"
         >
           <X size={14} />

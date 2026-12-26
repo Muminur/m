@@ -24,6 +24,7 @@ pub mod watch;
 use std::sync::Arc;
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tokio::sync::Mutex as TokioMutex;
 
 trait WindowActivation {
@@ -58,9 +59,48 @@ fn activate_window(window: &impl WindowActivation) {
     }
 }
 
+/// The text of the dialog shown when the app cannot start.
+fn startup_error_message(
+    step: &str,
+    error: &dyn std::fmt::Display,
+    log_file: Option<&std::path::Path>,
+) -> String {
+    let log = match log_file {
+        Some(file) => format!("Details are in the log file:\n{}", file.display()),
+        None => "Details were printed to the terminal.".to_string(),
+    };
+    format!("WhisperDesk could not {step}.\n\n{error}\n\n{log}")
+}
+
+/// Setup cannot continue: log why, tell the user and quit. Returning the error
+/// from setup instead makes Tauri panic, and release builds abort on a panic
+/// without a word to the user.
+fn exit_with_startup_error(app: &tauri::AppHandle, step: &str, error: &dyn std::fmt::Display) -> ! {
+    let message = startup_error_message(step, error, logging::log_file().as_deref());
+    tracing::error!(%error, "startup failed: could not {step}");
+    eprintln!("{message}");
+    // `process::exit` runs no destructors, so write the log out now.
+    app.state::<logging::LogGuard>().close();
+    // The windows exist already and would sit unresponsive behind the dialog.
+    for window in app.webview_windows().values() {
+        let _ = window.hide();
+    }
+    // The dialog API warns against blocking the main thread. It is safe for a
+    // dialog without a parent window: Windows and macOS both run that on a
+    // thread of its own, which needs nothing from this one.
+    app.dialog()
+        .message(message)
+        .title("WhisperDesk could not start")
+        .kind(MessageDialogKind::Error)
+        .blocking_show();
+    std::process::exit(1)
+}
+
 pub fn run() {
+    // First, so that a panic anywhere is recorded, logging setup included.
+    logging::install_panic_hook();
     // Initialize logging first
-    logging::init();
+    let log_guard = logging::init();
 
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -82,7 +122,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_deep_link::init());
+        .plugin(tauri_plugin_deep_link::init())
+        // Closed on the way out, so that buffered log lines are written.
+        .manage(log_guard);
 
     // NSPanel support for the floating recorder (macOS-only crate).
     #[cfg(target_os = "macos")]
@@ -94,18 +136,30 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
 
+            // A step that fails ends in `exit_with_startup_error`; none of
+            // them may use `?` here.
+
             // Initialize database (wrapped in Arc for sharing across async tasks)
-            let db = database::init(&app_handle)?;
+            let db = database::init(&app_handle).unwrap_or_else(|error| {
+                let step = match app_handle.path().app_data_dir() {
+                    Ok(folder) => format!("open its database in {}", folder.display()),
+                    Err(_) => "open its database".to_string(),
+                };
+                exit_with_startup_error(&app_handle, &step, &error)
+            });
             app.manage(Arc::new(db));
 
             // Initialize settings
-            let settings = settings::AppSettings::load(&app_handle)?;
+            let settings = settings::AppSettings::load(&app_handle).unwrap_or_else(|error| {
+                exit_with_startup_error(&app_handle, "load its settings", &error)
+            });
 
             // Initialize NetworkGuard from network policy (must be before settings is managed)
-            let network_guard = Arc::new(network::guard::NetworkGuard::new(
-                settings.network_policy.clone(),
-            )?);
-            app.manage(network_guard);
+            let network_guard = network::guard::NetworkGuard::new(settings.network_policy.clone())
+                .unwrap_or_else(|error| {
+                    exit_with_startup_error(&app_handle, "set up network access", &error)
+                });
+            app.manage(Arc::new(network_guard));
 
             app.manage(std::sync::Mutex::new(settings));
 
@@ -113,10 +167,9 @@ pub fn run() {
             let models_dir = app_handle
                 .path()
                 .app_data_dir()
-                .map_err(|_| crate::error::AppError::StorageError {
-                    code: crate::error::StorageErrorCode::IoError,
-                    message: "Failed to resolve app data directory for models".into(),
-                })?
+                .unwrap_or_else(|error| {
+                    exit_with_startup_error(&app_handle, "find its models folder", &error)
+                })
                 .join("models");
             let model_manager = Arc::new(models::manager::ModelManager::new(models_dir));
             app.manage(Arc::clone(&model_manager));
@@ -195,7 +248,9 @@ pub fn run() {
             });
 
             // Initialize macOS menu bar tray
-            tray::setup_tray(app)?;
+            tray::setup_tray(app).unwrap_or_else(|error| {
+                exit_with_startup_error(&app_handle, "create its tray icon", &error)
+            });
 
             // Create + show the floating recorder widget on launch, honoring
             // the user's last-persisted visibility preference.
@@ -221,6 +276,7 @@ pub fn run() {
             // Models
             commands::transcription::list_models,
             commands::transcription::is_metal_available,
+            commands::transcription::get_platform_support,
             commands::transcription::download_model,
             commands::transcription::cancel_model_download,
             commands::transcription::delete_model,
@@ -233,6 +289,7 @@ pub fn run() {
             commands::transcription::get_transcript,
             commands::transcription::list_transcripts,
             commands::transcription::update_segment,
+            commands::transcription::allow_transcript_audio,
             // Library
             commands::library::list_folders,
             commands::library::create_folder,
@@ -369,13 +426,37 @@ pub fn run() {
             // Tray
             commands::tray::set_tray_state,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| match event {
+            // Setup has completed.
+            tauri::RunEvent::Ready => audio::recording::recover_interrupted_recordings(app),
+            // Tray quit and restarts raise both events. Quitting from the macOS
+            // menu or with Cmd+Q raises only `Exit`.
+            tauri::RunEvent::ExitRequested { .. } => {
+                audio::recording::finalize_before_exit(app);
+                import::youtube::kill_running_imports();
+            }
+            tauri::RunEvent::Exit => {
+                audio::recording::finalize_before_exit(app);
+                import::youtube::kill_running_imports();
+                app.state::<logging::LogGuard>().close();
+            }
+            // The Dock icon was clicked. Visible windows do not matter: the
+            // floating recorder may be the only one.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                if let Some(window) = app.get_webview_window("main") {
+                    activate_window(&window);
+                }
+            }
+            _ => {}
+        });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{activate_window, WindowActivation};
+    use super::{activate_window, startup_error_message, WindowActivation};
     use std::cell::RefCell;
 
     struct RecordingWindow {
@@ -417,6 +498,24 @@ mod tests {
     }
 
     #[test]
+    fn startup_error_message_says_what_failed_and_where_the_log_is() {
+        let log = std::path::Path::new("logs").join("whisperdesk.log.2026-12-24");
+
+        let message =
+            startup_error_message("open its database", &"file is not a database", Some(&log));
+
+        for part in [
+            "open its database",
+            "file is not a database",
+            &log.display().to_string(),
+        ] {
+            assert!(message.contains(part), "{part} missing from: {message}");
+        }
+        let message = startup_error_message("open its database", &"disk error", None);
+        assert!(message.contains("terminal"), "{message}");
+    }
+
+    #[test]
     fn floating_recorder_has_an_ipc_capability() {
         let capability: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/floating-recorder.json"))
@@ -426,5 +525,62 @@ mod tests {
             .expect("capability windows must be an array")
             .iter()
             .any(|window| window == "float"));
+    }
+
+    /// The names of the permissions a capability grants.
+    fn permissions(capability: &serde_json::Value) -> Vec<&str> {
+        capability["permissions"]
+            .as_array()
+            .expect("capability permissions must be an array")
+            .iter()
+            .map(|permission| {
+                permission
+                    .as_str()
+                    .or_else(|| permission["identifier"].as_str())
+                    .expect("a permission is a name or has an identifier")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn both_windows_may_start_dragging() {
+        // Without this permission `data-tauri-drag-region` does nothing.
+        for (window, json) in [
+            ("main", include_str!("../capabilities/default.json")),
+            (
+                "float",
+                include_str!("../capabilities/floating-recorder.json"),
+            ),
+        ] {
+            let capability: serde_json::Value =
+                serde_json::from_str(json).expect("a capability must be valid JSON");
+            let windows = capability["windows"].as_array().expect("an array");
+            assert!(windows.iter().any(|label| label == window), "{window}");
+            assert!(
+                permissions(&capability).contains(&"core:window:allow-start-dragging"),
+                "the {window} window cannot be dragged"
+            );
+        }
+    }
+
+    #[test]
+    fn webview_cannot_download_or_install_updates_itself() {
+        // The plugin's own commands would get round `download_and_install_update`,
+        // which refuses to install during a recording and saves it first.
+        let mut updater = Vec::new();
+        for json in [
+            include_str!("../capabilities/default.json"),
+            include_str!("../capabilities/floating-recorder.json"),
+        ] {
+            let capability: serde_json::Value =
+                serde_json::from_str(json).expect("a capability must be valid JSON");
+            let granted = permissions(&capability).into_iter();
+            updater.extend(
+                granted
+                    .filter(|permission| permission.starts_with("updater:"))
+                    .map(str::to_string),
+            );
+        }
+        assert_eq!(updater, ["updater:allow-check"]);
     }
 }

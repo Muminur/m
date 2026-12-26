@@ -3,6 +3,9 @@ import { render, screen, act, fireEvent, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TranscriptDetail } from "@/components/library/TranscriptDetail";
 import { useTranscriptStore } from "@/stores/transcriptStore";
+import { useTranscribingStore } from "@/stores/transcribingStore";
+import { useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
+import "@/i18n";
 
 const mockInvoke = vi.fn();
 const { mockWaveformSeek, mockListen, mockToastError } = vi.hoisted(() => ({
@@ -18,15 +21,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   emit: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("sonner", () => ({
-  toast: { error: mockToastError, warning: vi.fn() },
-}));
-
-// Mock i18n
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
-    i18n: { language: "en", changeLanguage: vi.fn() },
-  }),
+  toast: { error: mockToastError, warning: vi.fn(), success: vi.fn() },
 }));
 
 // Mock editor sub-components to simplify test
@@ -159,6 +154,8 @@ describe("TranscriptDetail", () => {
       isLoading: false,
       error: null,
     });
+    useTranscribingStore.setState({ pending: {} });
+    useTranscriptionJobStore.setState({ jobsByTranscript: {} });
   });
 
   it("shows empty state when no ID is provided", async () => {
@@ -181,8 +178,7 @@ describe("TranscriptDetail", () => {
       </MemoryRouter>
     );
 
-    // i18n mock returns the key; the component shows t("common.loading") = "common.loading"
-    expect(screen.getByText("common.loading")).toBeInTheDocument();
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
   });
 
   it("shows error state when load fails", async () => {
@@ -335,8 +331,40 @@ describe("TranscriptDetail", () => {
 
     await waitFor(() => {
       const updateCalls = mockInvoke.mock.calls.filter(([command]) => command === "update_segment");
-      expect(updateCalls).toEqual([["update_segment", { segmentId: "s1", text: "Hello planet" }]]);
+      expect(updateCalls).toEqual([
+        [
+          "update_segment",
+          { segmentId: "s1", text: "Hello planet", undoGroup: expect.any(String) },
+        ],
+      ]);
     });
+  });
+
+  it("shows a queued recording as queued until its transcription starts", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "get_transcript") return Promise.resolve({ ...MOCK_DETAIL, segments: [] });
+      return Promise.resolve();
+    });
+    useTranscriptionJobStore.setState({
+      jobsByTranscript: { t1: { jobId: null, status: "queued", progress: 0 } },
+    });
+
+    await act(async () => {
+      renderWithRoute("/library/t1");
+    });
+
+    expect(screen.getByText(/This one is queued/)).toBeInTheDocument();
+    expect(screen.queryByText(/Transcribing with/)).not.toBeInTheDocument();
+
+    act(() => {
+      useTranscriptionJobStore
+        .getState()
+        .setTranscriptJob("t1", { jobId: "job-1", status: "running", progress: 0 });
+      useTranscribingStore.getState().start("t1", "Small");
+    });
+
+    expect(screen.getByText(/Transcribing with/)).toBeInTheDocument();
+    expect(screen.queryByText(/This one is queued/)).not.toBeInTheDocument();
   });
 
   it("only handles scoped transcription errors for the open transcript", async () => {
@@ -386,5 +414,31 @@ describe("TranscriptDetail", () => {
         duration: 10000,
       }
     );
+  });
+
+  it("gives the failure toast the job's id", async () => {
+    const listeners = new Map<string, (event: { payload: Record<string, unknown> }) => void>();
+    mockListen.mockImplementation(
+      (eventName: string, handler: (event: { payload: Record<string, unknown> }) => void) => {
+        listeners.set(eventName, handler);
+        return Promise.resolve(() => {});
+      }
+    );
+    mockInvoke.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === "get_transcript" ? MOCK_DETAIL : undefined)
+    );
+    renderWithRoute("/library/t1");
+    await waitFor(() => expect(listeners.get("transcription:error")).toBeDefined());
+
+    await act(async () => {
+      listeners.get("transcription:error")?.({
+        payload: { jobId: "job-1", transcriptId: "t1", error: "Inference failed" },
+      });
+    });
+
+    expect(mockToastError).toHaveBeenCalledWith("Transcription failed: Inference failed", {
+      duration: 10000,
+      id: "transcription-error-job-1",
+    });
   });
 });

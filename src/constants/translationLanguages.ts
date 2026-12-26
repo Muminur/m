@@ -1,16 +1,16 @@
-// FLORES-200 codes understood by NLLB. value = FLORES code, label = human name.
-export const TRANSLATION_LANGUAGES: { value: string; label: string }[] = [
-  { value: "ben_Beng", label: "Bengali (Bangla)" },
-  { value: "eng_Latn", label: "English" },
-  { value: "zho_Hans", label: "Chinese (Simplified)" },
-  { value: "hin_Deva", label: "Hindi" },
-  { value: "spa_Latn", label: "Spanish" },
-  { value: "arb_Arab", label: "Arabic" },
-  { value: "por_Latn", label: "Portuguese" },
-  { value: "rus_Cyrl", label: "Russian" },
-  { value: "fra_Latn", label: "French" },
-  { value: "urd_Arab", label: "Urdu" },
-  { value: "jpn_Jpan", label: "Japanese" },
+// FLORES-200 codes understood by NLLB. value = FLORES code, nameKey = its name in the catalogs.
+export const TRANSLATION_LANGUAGES: { value: string; nameKey: string }[] = [
+  { value: "ben_Beng", nameKey: "languages.bn" },
+  { value: "eng_Latn", nameKey: "languages.en" },
+  { value: "zho_Hans", nameKey: "languages.zh_hans" },
+  { value: "hin_Deva", nameKey: "languages.hi" },
+  { value: "spa_Latn", nameKey: "languages.es" },
+  { value: "arb_Arab", nameKey: "languages.ar" },
+  { value: "por_Latn", nameKey: "languages.pt" },
+  { value: "rus_Cyrl", nameKey: "languages.ru" },
+  { value: "fra_Latn", nameKey: "languages.fr" },
+  { value: "urd_Arab", nameKey: "languages.ur" },
+  { value: "jpn_Jpan", nameKey: "languages.ja" },
 ];
 
 // The offline NLLB translation model id (matches the Rust NLLB_MODEL_ID).

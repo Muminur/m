@@ -38,8 +38,7 @@ vi.mock("@/stores/recordingStore", () => ({
 }));
 
 vi.mock("../autoTranscribe", () => ({
-  startTranscriptionInBackground: (...args: unknown[]) =>
-    startTranscriptionInBackground(...args),
+  startTranscriptionInBackground: (...args: unknown[]) => startTranscriptionInBackground(...args),
 }));
 
 // Capture the listener registered for each event name

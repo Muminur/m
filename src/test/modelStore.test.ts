@@ -95,6 +95,47 @@ describe("modelStore", () => {
       expect(mockInvoke).toHaveBeenCalledWith("cancel_model_download", { modelId: "base" });
       expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
     });
+
+    const rejection = (code: string, message: string) => ({
+      kind: "ModelError",
+      detail: { code, message },
+    });
+    /** What the backend answers when no download of the model is running. */
+    const nothingToCancel = rejection("NotFound", "No active download for model 'base'");
+    const downloading = () =>
+      useModelStore.setState({
+        downloadProgress: {
+          base: { modelId: "base", bytesDownloaded: 50, totalBytes: 100, percentage: 50 },
+        },
+      });
+
+    it("shows no error for a second cancel that follows at once", async () => {
+      downloading();
+      mockInvoke.mockResolvedValueOnce(undefined).mockRejectedValueOnce(nothingToCancel);
+      const { cancelDownload } = useModelStore.getState();
+
+      await Promise.all([cancelDownload("base"), cancelDownload("base")]);
+
+      expect(useModelStore.getState().error).toBeNull();
+      expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
+    });
+
+    it("drops the progress of a download it finds gone, but reports other failures", async () => {
+      downloading();
+      mockInvoke.mockRejectedValueOnce(rejection("DownloadFailed", "Could not stop the download"));
+
+      await useModelStore.getState().cancelDownload("base");
+
+      expect(useModelStore.getState().error).toBe("Could not stop the download");
+      expect(useModelStore.getState().downloadProgress).toHaveProperty("base");
+
+      useModelStore.setState({ error: null });
+      mockInvoke.mockRejectedValueOnce(nothingToCancel);
+      await useModelStore.getState().cancelDownload("base");
+
+      expect(useModelStore.getState().error).toBeNull();
+      expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
+    });
   });
 
   describe("deleteModel", () => {
@@ -126,6 +167,27 @@ describe("modelStore", () => {
       const models = useModelStore.getState().models;
       expect(models.find((m) => m.id === "base")!.isDefault).toBe(false);
       expect(models.find((m) => m.id === "small")!.isDefault).toBe(true);
+    });
+
+    it("answers with the reason when it fails, and keeps the default", async () => {
+      useModelStore.setState({
+        models: [
+          makeModel("base", { isDefault: true, isDownloaded: true }),
+          makeModel("small", { isDownloaded: true }),
+        ],
+      });
+      mockInvoke.mockResolvedValueOnce(undefined);
+      await expect(useModelStore.getState().setDefaultModel("base")).resolves.toBeNull();
+      mockInvoke.mockRejectedValueOnce("database is locked");
+
+      await expect(useModelStore.getState().setDefaultModel("small")).resolves.toBe(
+        "database is locked"
+      );
+
+      const { models, error } = useModelStore.getState();
+      expect(models.find((m) => m.id === "base")!.isDefault).toBe(true);
+      expect(models.find((m) => m.id === "small")!.isDefault).toBe(false);
+      expect(error).toBe("database is locked");
     });
   });
 
@@ -186,5 +248,28 @@ describe("modelStore", () => {
       expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
       expect(useModelStore.getState().error).toBe("network failure");
     });
+
+    it.each([
+      [true, "Model error: Download cancelled", null],
+      [false, "Download failed: connection reset", "Download failed: connection reset"],
+    ])(
+      "on download-error with cancelled: %s, clears the progress and reports accordingly",
+      async (cancelled, error, reported) => {
+        mockInvoke.mockResolvedValue([]);
+        await useModelStore.getState().loadModels();
+        useModelStore.setState({
+          downloadProgress: {
+            base: { modelId: "base", bytesDownloaded: 50, totalBytes: 100, percentage: 50 },
+          },
+        });
+
+        eventCallbacks["model:download-error"]?.({
+          payload: { modelId: "base", error, cancelled },
+        });
+
+        expect(useModelStore.getState().downloadProgress).not.toHaveProperty("base");
+        expect(useModelStore.getState().error).toBe(reported);
+      }
+    );
   });
 });

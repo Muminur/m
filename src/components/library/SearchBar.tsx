@@ -12,8 +12,14 @@ function HighlightedExcerpt({ excerpt, className }: { excerpt: string; className
   return (
     <div className={className}>
       {parts.map((part, i) => {
-        if (part === "<mark>") { inMark = true; return null; }
-        if (part === "</mark>") { inMark = false; return null; }
+        if (part === "<mark>") {
+          inMark = true;
+          return null;
+        }
+        if (part === "</mark>") {
+          inMark = false;
+          return null;
+        }
         return inMark ? <mark key={i}>{part}</mark> : <span key={i}>{part}</span>;
       })}
     </div>
@@ -70,7 +76,11 @@ export function SearchBar({ onResultClick }: SearchBarProps) {
   return (
     <div className="relative">
       <div className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg bg-background">
-        {isSearching ? <Loader2 size={14} className="animate-spin text-muted-foreground" /> : <Search size={14} className="text-muted-foreground" />}
+        {isSearching ? (
+          <Loader2 size={14} className="animate-spin text-muted-foreground" />
+        ) : (
+          <Search size={14} className="text-muted-foreground" />
+        )}
         <input
           ref={inputRef}
           type="text"

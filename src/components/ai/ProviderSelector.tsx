@@ -77,9 +77,7 @@ export function ProviderSelector({
   return (
     <div className="space-y-3">
       <div>
-        <label className="text-xs font-medium text-muted-foreground mb-1 block">
-          Provider
-        </label>
+        <label className="text-xs font-medium text-muted-foreground mb-1 block">Provider</label>
         <select
           value={selectedProvider}
           onChange={(e) => {
@@ -101,9 +99,7 @@ export function ProviderSelector({
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground mb-1 block">
-          Model
-        </label>
+        <label className="text-xs font-medium text-muted-foreground mb-1 block">Model</label>
         <div className="flex items-center gap-2">
           <select
             value={selectedModel}
@@ -122,9 +118,7 @@ export function ProviderSelector({
             )}
           </select>
           <CircleDot
-            className={`h-4 w-4 ${
-              keyStatus[selectedProvider] ? "text-green-500" : "text-red-500"
-            }`}
+            className={`h-4 w-4 ${keyStatus[selectedProvider] ? "text-green-500" : "text-red-500"}`}
           />
         </div>
       </div>

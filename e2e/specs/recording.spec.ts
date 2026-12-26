@@ -1,86 +1,114 @@
-import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { appError, asFloatingWindow, expect, readyModel, segments, test } from "../fixtures/tauri";
 
-// Recording page E2E tests
-// These verify the recording UI renders correctly and all controls are present.
-// Tauri IPC (invoke) is not available in browser mode, so recording-start
-// is exercised at the UI level only.
+const main = (page: Page) => page.getByRole("main");
+const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
 
-test.describe("Recording Page", () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto("/recording");
+test("is ready to record from the default microphone", async ({ page }) => {
+  await page.goto("/recording");
+
+  const device = main(page).getByRole("combobox");
+  await expect(device.locator("option")).toHaveText([
+    "Default device",
+    "Built-in Microphone (Default)",
+  ]);
+  await expect(device).toHaveValue("");
+  for (const source of ["Microphone", "System", "Both"]) {
+    await expect(button(page, source)).toBeEnabled();
+  }
+  await expect(main(page).getByText("-60.0 dB")).toBeVisible();
+  await expect(main(page).getByText("0 s", { exact: true })).toBeVisible();
+  await expect(button(page, "Start Recording")).toBeEnabled();
+  await expect(button(page, "Stop")).toHaveCount(0);
+});
+
+test("offers only the microphone where system audio cannot be captured", async ({
+  page,
+  tauri,
+}) => {
+  tauri.data.systemAudioAvailable = false;
+  await page.goto("/recording");
+
+  await expect(
+    main(page).getByText("System and combined audio capture are unavailable on this platform.")
+  ).toBeVisible();
+  await expect(button(page, "Microphone")).toBeEnabled();
+  await expect(button(page, "System")).toBeDisabled();
+  await expect(button(page, "Both")).toBeDisabled();
+});
+
+test("records, pauses, stops and transcribes the recording", async ({ page, tauri }) => {
+  tauri.data.models = [readyModel()];
+  await page.goto("/recording");
+
+  await button(page, "Start Recording").click();
+  await expect(main(page).getByText("Recording...")).toBeVisible();
+  expect(tauri.callsTo("start_recording")).toEqual([{ source: "Microphone", deviceId: null }]);
+  // The page reads the level and the elapsed time while it records.
+  tauri.data.recorder.durationMs = 65_000;
+  await expect(main(page).getByText("-20.0 dB")).toBeVisible();
+  await expect(main(page).getByText("1:05", { exact: true })).toBeVisible();
+
+  await button(page, "Pause").click();
+  await expect(main(page).getByText("Paused")).toBeVisible();
+  await button(page, "Resume").click();
+  await expect(main(page).getByText("Recording...")).toBeVisible();
+  await button(page, "Stop").click();
+
+  await expect(page).toHaveURL(/\/library\/transcript-rec-1$/);
+  await expect(main(page).getByRole("heading", { name: "Recording 1" })).toBeVisible();
+  await expect
+    .poll(() => tauri.callsTo("transcribe_file"))
+    .toEqual([
+      {
+        audioPath: "C:/Users/test/recordings/rec-1.wav",
+        modelId: "base.en",
+        params: null,
+        existingTranscriptId: "transcript-rec-1",
+      },
+    ]);
+
+  await tauri.emit("transcription:progress", { jobId: "job-1", progress: 0.5 });
+  await expect(
+    main(page).getByRole("progressbar", { name: "Transcription progress" })
+  ).toHaveAttribute("aria-valuenow", "50");
+  tauri.data.segments["transcript-rec-1"] = segments("transcript-rec-1", "Testing, one two.");
+  await tauri.emit("transcription:complete", {
+    jobId: "job-1",
+    transcriptId: "transcript-rec-1",
+    segmentCount: 1,
+    durationMs: 4000,
+    backendUsed: "CPU",
+    realtimeFactor: 4,
+    wallTimeMs: 1000,
   });
+  await expect(main(page).locator("[data-segment-id]")).toContainText(["Testing, one two."]);
+});
 
-  test("recording page renders within 3-pane layout", async ({ page }) => {
-    await expect(page.locator("nav")).toBeVisible();
-    await expect(page.locator("main")).toBeVisible();
-    await expect(page.getByRole("heading", { name: /recording/i })).toBeVisible();
+test("says why a recording could not start", async ({ page, tauri }) => {
+  tauri.on("start_recording", () => {
+    throw appError("AudioError", "CaptureFailure", "The microphone is in use");
   });
+  await page.goto("/recording");
 
-  test("audio source buttons are all present", async ({ page }) => {
-    const main = page.locator("main");
-    await expect(main.getByRole("button", { name: /microphone/i })).toBeVisible();
-    await expect(main.getByRole("button", { name: /system/i })).toBeVisible();
-    await expect(main.getByRole("button", { name: /both/i })).toBeVisible();
-  });
+  await button(page, "Start Recording").click();
 
-  test("microphone source is selected by default", async ({ page }) => {
-    // The active source button should have a dark/primary background
-    const micButton = page.getByRole("button", { name: /microphone/i });
-    await expect(micButton).toBeVisible();
-    // Microphone is the default — it should not be greyed out
-    await expect(micButton).not.toBeDisabled();
-  });
+  await expect(main(page).getByText("The microphone is in use")).toBeVisible();
+  await expect(button(page, "Start Recording")).toBeEnabled();
+});
 
-  test("VU level meter starts at -60 dB (silent), not at 0 dB (red)", async ({
-    page,
-  }) => {
-    // The level display should show -60.0 dB at idle, not 0.0 dB
-    await expect(page.getByText(/-60\.0\s*dB/)).toBeVisible();
-    // The progress bar should NOT be at full width (red full bar was the bug)
-    const bar = page.locator(".h-3 > div");
-    const width = await bar.evaluate(
-      (el) => parseFloat(getComputedStyle(el).width) / parseFloat(getComputedStyle(el.parentElement!).width) * 100
-    );
-    expect(width).toBeLessThan(5); // should be ~0%, not 100%
-  });
+test("the floating recorder window starts and stops a recording", async ({ page, tauri }) => {
+  await asFloatingWindow(page);
+  await page.goto("/");
+  await expect(page.getByText("Ready")).toBeVisible();
 
-  test("timer shows 00:00 at idle", async ({ page }) => {
-    await expect(page.getByText("00:00")).toBeVisible();
-  });
+  await page.getByRole("button", { name: "Start recording" }).click();
+  tauri.data.recorder.durationMs = 3_000;
+  await expect(page.getByText("3 s", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Audio input level" })).toBeVisible();
+  await page.getByRole("button", { name: "Stop recording and transcribe" }).click();
 
-  test("Start Recording button is visible at idle", async ({ page }) => {
-    await expect(
-      page.getByRole("button", { name: /start recording/i })
-    ).toBeVisible();
-  });
-
-  test("input device selector is present", async ({ page }) => {
-    await expect(page.getByRole("combobox")).toBeVisible();
-  });
-
-  test("sidebar navigation link to Recording is active", async ({ page }) => {
-    const recordingLink = page.locator("nav").getByText(/recording/i);
-    await expect(recordingLink).toBeVisible();
-  });
-
-  test("audio source buttons are disabled while recording (simulated)", async ({
-    page,
-  }) => {
-    // In browser mode invoke fails, but controls should stay enabled at idle
-    // (they disable only when status !== 'idle')
-    const main = page.locator("main");
-    const micButton = main.getByRole("button", { name: /microphone/i });
-    await expect(micButton).not.toBeDisabled();
-    const sysButton = main.getByRole("button", { name: /system/i });
-    await expect(sysButton).not.toBeDisabled();
-  });
-
-  test("navigating away and back resets to idle state", async ({ page }) => {
-    await page.goto("/library");
-    await page.goto("/recording");
-    await expect(
-      page.getByRole("button", { name: /start recording/i })
-    ).toBeVisible();
-    await expect(page.getByText("00:00")).toBeVisible();
-  });
+  await expect(page.getByText("Ready")).toBeVisible();
+  expect(tauri.callsTo("start_recording")).toEqual([{ source: "Microphone", deviceId: null }]);
+  expect(tauri.callsTo("float_stop_recording")).toEqual([{}]);
 });

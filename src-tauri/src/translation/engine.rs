@@ -1,6 +1,6 @@
 //! NllbEngine: loads NLLB-200 int8 (CTranslate2) and translates text on CPU.
 //! CPU int8 only — NEVER enable Metal here.
-use super::languages::split_sentences;
+use super::languages::{sentence_separator, split_sentences};
 use crate::error::{AppError, StorageErrorCode};
 use ct2rs::tokenizers::hf::Tokenizer;
 use ct2rs::{Config, Translator};
@@ -77,7 +77,7 @@ impl NllbEngine {
                 .into_iter()
                 .map(|(text, _score)| text)
                 .collect::<Vec<_>>()
-                .join(" ");
+                .join(sentence_separator(tgt_lang));
             out.push(joined);
         }
         Ok(out)

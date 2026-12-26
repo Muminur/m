@@ -35,7 +35,11 @@ impl FillerWordRemover {
     /// Create a new remover with the supplied word list.
     /// Phrases are normalised to lower-case and sorted longest-first.
     pub fn new(word_list: Vec<String>) -> Self {
-        let mut list: Vec<String> = word_list.into_iter().map(|w| w.to_lowercase()).collect();
+        let mut list: Vec<String> = word_list
+            .into_iter()
+            .map(|w| w.to_lowercase())
+            .filter(|w| !w.is_empty())
+            .collect();
         // Sort by descending length so multi-word phrases take priority.
         list.sort_by_key(|item| std::cmp::Reverse(item.len()));
         Self { word_list: list }
@@ -107,40 +111,24 @@ impl FillerWordRemover {
     /// Remove all occurrences of `filler` from `text` with word-boundary
     /// awareness.  The check is case-insensitive.
     fn remove_one_filler(&self, text: &str, filler: &str) -> String {
-        let lower = text.to_lowercase();
-        let filler_lower = filler.to_lowercase();
-        let filler_len = filler.len();
         let mut result = String::with_capacity(text.len());
-        let text_bytes = text.as_bytes();
-        let lower_bytes = lower.as_bytes();
+        let mut previous: Option<char> = None;
+        let mut rest = text;
 
-        let mut i = 0usize;
-        while i < text.len() {
-            // Check whether filler starts at position i.
-            if i + filler_len <= text.len()
-                && &lower_bytes[i..i + filler_len] == filler_lower.as_bytes()
-            {
-                let before_ok = i == 0 || !is_word_char(text_bytes[i - 1] as char);
-                let after_idx = i + filler_len;
-                let after_ok =
-                    after_idx >= text.len() || !is_word_char(text_bytes[after_idx] as char);
-
-                if before_ok && after_ok {
-                    // Skip the filler; also eat a trailing comma/space combo
-                    // like ", " or just " ".
-                    let mut skip = after_idx;
-                    // Strip a trailing comma that was attached to the filler.
-                    if skip < text.len() && text_bytes[skip] == b',' {
-                        skip += 1;
+        while let Some(ch) = rest.chars().next() {
+            if !previous.is_some_and(is_word_char) {
+                if let Some(after) = strip_prefix_ignore_case(rest, filler) {
+                    if !after.chars().next().is_some_and(is_word_char) {
+                        // Skip the filler and a comma attached to it.
+                        rest = after.strip_prefix(',').unwrap_or(after);
+                        previous = text[..text.len() - rest.len()].chars().next_back();
+                        continue;
                     }
-                    i = skip;
-                    continue;
                 }
             }
-            // Copy one character (handle multi-byte UTF-8 safely).
-            let ch = text[i..].chars().next().unwrap();
             result.push(ch);
-            i += ch.len_utf8();
+            previous = Some(ch);
+            rest = &rest[ch.len_utf8()..];
         }
 
         result
@@ -203,9 +191,35 @@ impl FillerWordRemover {
     }
 }
 
-/// Returns `true` if `ch` is a word character (letter, digit, or apostrophe).
+/// Strip `prefix` (already lower-case) from the start of `text`, ignoring case.
+/// Compares character by character because lower-casing can change byte length.
+fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let mut remaining = prefix;
+    let mut chars = text.chars();
+    while !remaining.is_empty() {
+        for lower in chars.next()?.to_lowercase() {
+            remaining = remaining.strip_prefix(lower)?;
+        }
+    }
+    Some(chars.as_str())
+}
+
+/// Returns `true` if `ch` is a word character: a letter, digit or apostrophe,
+/// or a mark that belongs to the letter before it (combining accents, Bangla
+/// and Devanagari nukta/virama, zero-width joiners).
 fn is_word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '\''
+    ch.is_alphanumeric()
+        || matches!(
+            ch,
+            '\'' | '\u{2019}' | '\u{0300}'
+                ..='\u{036F}'
+                    | '\u{093C}'
+                    | '\u{094D}'
+                    | '\u{09BC}'
+                    | '\u{09CD}'
+                    | '\u{200C}'
+                    | '\u{200D}'
+        )
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
@@ -336,5 +350,41 @@ mod tests {
             "content was incorrectly removed: {}",
             output
         );
+    }
+
+    #[test]
+    fn filler_removal_is_char_boundary_safe() {
+        let r = default_remover();
+        // The capital sharp S gets shorter when lowercased.
+        assert_eq!(r.remove("Die STRAẞE ist um lang"), "Die STRAẞE ist lang");
+        // Fillers that only form the tail of an accented word stay.
+        assert_eq!(r.remove("créer un fichier"), "Créer un fichier");
+        assert_eq!(
+            r.remove("cre\u{0301}er un fichier"),
+            "Cre\u{0301}er un fichier"
+        );
+        // Characters that grow when lowercased do not shift later matches.
+        assert_eq!(r.remove("İİİ um yes"), "İİİ yes");
+        assert_eq!(r.remove("Great 🎉 um 🎉 day"), "Great 🎉 🎉 day");
+        assert_eq!(r.remove("আমি um বাংলায় গান গাই"), "আমি বাংলায় গান গাই");
+    }
+
+    #[test]
+    fn non_ascii_filler_matches_whole_words_only() {
+        let r = FillerWordRemover::new(vec!["মানে".into(), "ÄH".into()]);
+        assert_eq!(r.remove("মানে আমি মানেও যাব"), "আমি মানেও যাব");
+        assert_eq!(r.remove("Ja äh nein Ähre"), "Ja nein Ähre");
+    }
+
+    #[test]
+    fn typographic_apostrophe_belongs_to_the_word() {
+        let r = default_remover();
+        assert_eq!(r.remove("The well’s dry"), "The well’s dry");
+    }
+
+    #[test]
+    fn empty_filler_entries_are_ignored() {
+        let r = FillerWordRemover::new(vec!["".into(), "um".into()]);
+        assert_eq!(r.remove("um, - yes"), "- Yes");
     }
 }

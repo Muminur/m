@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent } from "@testing-library/react";
+import { toast } from "sonner";
 import { ModelManager } from "@/components/transcription/ModelManager";
 import { useModelStore } from "@/stores/modelStore";
 import type { WhisperModel } from "@/lib/types";
@@ -12,6 +13,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(() => Promise.resolve(() => {})),
   emit: vi.fn(() => Promise.resolve()),
 }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const makeModel = (id: string, overrides?: Partial<WhisperModel>): WhisperModel => ({
   id,
@@ -178,5 +180,26 @@ describe("ModelManager", () => {
     });
 
     expect(screen.getByText("Failed to load models")).toBeInTheDocument();
+  });
+
+  // The Settings page says a failed choice in a notice; this page has its banner.
+  it("shows a default it cannot set itself, with no notice besides", async () => {
+    const models = [
+      makeModel("base", { isDownloaded: true, isDefault: true }),
+      makeModel("small", { isDownloaded: true }),
+    ];
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "list_models") return Promise.resolve(models);
+      if (cmd === "set_default_model") return Promise.reject("database is locked");
+      return Promise.resolve();
+    });
+    await act(async () => {
+      render(<ModelManager />);
+    });
+
+    await act(async () => void fireEvent.click(screen.getByTitle("Set as default")));
+
+    expect(screen.getByText("database is locked")).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

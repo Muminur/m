@@ -1,21 +1,24 @@
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useCallback, useRef, useEffect, useMemo, useId } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Trans, useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Upload, FileAudio, AlertCircle, Loader2, Youtube } from "lucide-react";
 import { useModelStore } from "@/stores/modelStore";
+import { isFileJobActive, useTranscriptionJobStore } from "@/stores/transcriptionJobStore";
+import { usePlatformStore, type PlatformOs } from "@/stores/platformStore";
+import { PlatformNotice } from "@/components/common/PlatformNotice";
+import { useUnavailableReason } from "@/hooks/useUnavailableReason";
 import { TranscriptionSettings } from "./TranscriptionSettings";
 import { DEFAULT_PARAMS, type TranscriptionParams } from "./transcriptionParams";
-import { formatError } from "@/lib/formatError";
 
 interface DropZoneProps {
   onTranscriptionStart?: (jobId: string, transcriptId: string) => void;
 }
 
 const ACCEPTED_EXTENSIONS = ["mp3", "wav", "m4a", "flac", "ogg", "oga"];
-const MAX_BUFFERED_TERMINAL_EVENTS = 32;
 
 interface YouTubeImportStatus {
   available: boolean;
@@ -26,22 +29,6 @@ interface YouTubeImportStatus {
   };
   ffmpegAvailable: boolean;
 }
-
-type TerminalEvent =
-  | {
-      kind: "complete";
-      jobId: string;
-      transcriptId: string;
-    }
-  | {
-      kind: "error";
-      jobId: string;
-      error: string;
-    }
-  | {
-      kind: "cancelled";
-      jobId: string;
-    };
 
 function getExtension(filename: string): string {
   return filename.split(".").pop()?.toLowerCase() ?? "";
@@ -55,28 +42,40 @@ function isWma(filename: string): boolean {
   return getExtension(filename) === "wma";
 }
 
+/** Why YouTube import is not ready, with install help that fits the system. */
 function youtubeDependencyMessage(
+  t: TFunction,
+  os: PlatformOs | null,
   status: YouTubeImportStatus | null,
   checkFailed: boolean
 ): string | null {
-  if (checkFailed) return "Could not check YouTube import dependencies.";
-  if (status === null) return "Checking yt-dlp and ffmpeg…";
+  if (checkFailed) return t("youtube.check_failed");
+  if (status === null) return t("youtube.checking");
   if (status.available) return null;
 
+  // Homebrew exists only on macOS; elsewhere no installer command is assumed.
+  const withHint = (problem: string, elsewhere: string[] = []) =>
+    [problem, ...(os === "macos" ? [t("youtube.brew_hint")] : elsewhere)].join(" ");
+
   if (status.ytDlp.status === "outdated") {
-    const ffmpeg = status.ffmpegAvailable ? "" : " and install ffmpeg";
-    return `Update yt-dlp to ${status.ytDlp.minimum ?? "a current version"} or newer${ffmpeg}. On macOS: brew install yt-dlp ffmpeg`;
+    const version = status.ytDlp.minimum ?? t("youtube.current_version");
+    const update = status.ffmpegAvailable ? "youtube.update" : "youtube.update_and_ffmpeg";
+    return withHint(t(update, { version }), [t("youtube.path_hint")]);
   }
 
-  const missing = [
-    ...(status.ytDlp.status === "notFound" ? ["yt-dlp"] : []),
-    ...(!status.ffmpegAvailable ? ["ffmpeg"] : []),
-  ];
-  return `YouTube import requires ${missing.join(" and ")}. Install the missing tools and make them available on PATH. On macOS: brew install yt-dlp ffmpeg`;
+  const ytDlpMissing = status.ytDlp.status === "notFound";
+  const tools =
+    ytDlpMissing && !status.ffmpegAvailable
+      ? t("youtube.both_tools")
+      : ytDlpMissing
+        ? "yt-dlp"
+        : "ffmpeg";
+  return withHint(t("youtube.requires", { tools }));
 }
 
 export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const models = useModelStore((s) => s.models);
   const loadModels = useModelStore((s) => s.loadModels);
   const initEventListeners = useModelStore((s) => s.initEventListeners);
@@ -85,25 +84,34 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   const firstDownloaded = models.find((m) => m.isDownloaded);
   const initialModelId = defaultModel?.id ?? firstDownloaded?.id ?? "";
 
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const selectedFile = useTranscriptionJobStore((s) => s.selectedFile);
+  const fileJob = useTranscriptionJobStore((s) => s.fileJob);
+  const youtubeImport = useTranscriptionJobStore((s) => s.youtubeImport);
+  const selectFile = useTranscriptionJobStore((s) => s.selectFile);
+  const startFileJob = useTranscriptionJobStore((s) => s.startFileJob);
+  const cancelFileJob = useTranscriptionJobStore((s) => s.cancelFileJob);
+  const importYouTube = useTranscriptionJobStore((s) => s.importYouTube);
+
+  const os = usePlatformStore((s) => s.os);
+  const unavailable = useUnavailableReason("transcription");
+  const noticeId = useId();
+  /** Ties a control this build cannot serve to the notice that says why. */
+  const ruledOutBy = unavailable ? noticeId : undefined;
+
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [isTranscribing, setIsTranscribing] = useState(false);
-  const [transcribeError, setTranscribeError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
   const [params, setParams] = useState<TranscriptionParams>(DEFAULT_PARAMS);
   const [selectedModelId, setSelectedModelId] = useState(initialModelId);
 
-  const [youtubeUrl, setYoutubeUrl] = useState("");
-  const [isImportingYt, setIsImportingYt] = useState(false);
-  const [ytError, setYtError] = useState<string | null>(null);
+  // Keep the link of an import that is still running or has failed.
+  const [youtubeUrl, setYoutubeUrl] = useState(() => {
+    const current = useTranscriptionJobStore.getState().youtubeImport;
+    return current && current.status !== "done" ? current.url : "";
+  });
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeImportStatus | null>(null);
   const [youtubeStatusError, setYoutubeStatusError] = useState(false);
 
   const dragCounter = useRef(0);
-  const activeJobIdRef = useRef<string | null>(null);
-  const bufferedTerminalEventsRef = useRef(new Map<string, TerminalEvent>());
 
   useEffect(() => {
     initEventListeners();
@@ -123,112 +131,38 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
     }
   }, [models, selectedModelId]);
 
-  const finishJob = useCallback(
-    (terminal: TerminalEvent) => {
-      if (terminal.jobId !== activeJobIdRef.current) return;
-      activeJobIdRef.current = null;
-      setIsTranscribing(false);
-      setProgress(null);
+  useEffect(() => useTranscriptionJobStore.getState().attachView(), []);
 
-      if (terminal.kind === "complete") {
-        navigate(`/library/${terminal.transcriptId}`);
-      } else if (terminal.kind === "error") {
-        setTranscribeError(terminal.error);
-      } else {
-        setTranscribeError("Transcription was cancelled.");
-      }
-    },
-    [navigate]
-  );
+  // Open the transcript of a job that finishes while this page is shown. One
+  // that finished while it was closed was announced by a toast instead.
+  useEffect(() => {
+    if (fileJob?.status !== "complete" || !fileJob.watched) return;
+    useTranscriptionJobStore.getState().dismissFileJob();
+    navigate(`/library/${fileJob.transcriptId}`);
+  }, [fileJob, navigate]);
 
-  const consumeOrBufferTerminal = useCallback(
-    (terminal: TerminalEvent) => {
-      if (terminal.jobId === activeJobIdRef.current) {
-        finishJob(terminal);
+  const applyFile = useCallback(
+    (path: string, name: string) => {
+      // Read when a file arrives: the drag-and-drop listener stays registered.
+      if (!usePlatformStore.getState().transcription) return;
+      setFileError(null);
+      if (isWma(name)) {
+        setFileError(t("drop_zone.wma"));
         return;
       }
-
-      const pending = bufferedTerminalEventsRef.current;
-      pending.set(terminal.jobId, terminal);
-      while (pending.size > MAX_BUFFERED_TERMINAL_EVENTS) {
-        const oldest = pending.keys().next().value as string | undefined;
-        if (oldest === undefined) break;
-        pending.delete(oldest);
+      if (!isAccepted(name)) {
+        setFileError(
+          t("drop_zone.unsupported", {
+            extension: getExtension(name),
+            accepted: ACCEPTED_EXTENSIONS.join(", "),
+          })
+        );
+        return;
       }
+      selectFile({ path, name });
     },
-    [finishJob]
+    [selectFile, t]
   );
-
-  // Transcription events are app-global, so correlate every update to the job
-  // started by this view. Terminal events can beat the invoke response for very
-  // short/invalid files; buffer them until the returned job id is known.
-  useEffect(() => {
-    const bufferedTerminalEvents = bufferedTerminalEventsRef.current;
-    const unlisten = listen<{ jobId: string; transcriptId: string }>(
-      "transcription:complete",
-      (event) => {
-        consumeOrBufferTerminal({
-          kind: "complete",
-          jobId: event.payload.jobId,
-          transcriptId: event.payload.transcriptId,
-        });
-      }
-    );
-
-    const unlistenError = listen<{ jobId: string; error: string }>(
-      "transcription:error",
-      (event) => {
-        consumeOrBufferTerminal({
-          kind: "error",
-          jobId: event.payload.jobId,
-          error: event.payload.error,
-        });
-      }
-    );
-
-    const unlistenCancelled = listen<{ jobId: string }>("transcription:cancelled", (event) => {
-      consumeOrBufferTerminal({
-        kind: "cancelled",
-        jobId: event.payload.jobId,
-      });
-    });
-
-    const unlistenProgress = listen<{ jobId: string; progress: number }>(
-      "transcription:progress",
-      (event) => {
-        if (event.payload.jobId === activeJobIdRef.current) {
-          setProgress(event.payload.progress);
-        }
-      }
-    );
-
-    return () => {
-      unlisten.then((fn) => fn());
-      unlistenError.then((fn) => fn());
-      unlistenCancelled.then((fn) => fn());
-      unlistenProgress.then((fn) => fn());
-      bufferedTerminalEvents.clear();
-    };
-  }, [consumeOrBufferTerminal]);
-
-  const applyFile = useCallback((path: string, name: string) => {
-    setFileError(null);
-    if (isWma(name)) {
-      setFileError(
-        "WMA files are not supported. Please convert to MP3, WAV, M4A, FLAC, OGG, or OGA."
-      );
-      return;
-    }
-    if (!isAccepted(name)) {
-      setFileError(
-        `Unsupported format ".${getExtension(name)}". Accepted: ${ACCEPTED_EXTENSIONS.join(", ")}.`
-      );
-      return;
-    }
-    setSelectedFile(path);
-    setSelectedFileName(name);
-    setTranscribeError(null);
-  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -298,11 +232,12 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
   );
 
   async function handleClick() {
+    if (unavailable) return;
     const result = await open({
       multiple: false,
       filters: [
         {
-          name: "Audio files",
+          name: t("drop_zone.audio_files"),
           extensions: ACCEPTED_EXTENSIONS,
         },
       ],
@@ -315,75 +250,51 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
 
   async function handleTranscribe() {
     if (!selectedFile || !selectedModelId) return;
-    setIsTranscribing(true);
-    setTranscribeError(null);
-    setProgress(0);
-
-    try {
-      const result = await invoke<{ jobId: string; transcriptId: string }>("transcribe_file", {
-        audioPath: selectedFile,
-        modelId: selectedModelId,
-        params,
-      });
-      activeJobIdRef.current = result.jobId;
-      onTranscriptionStart?.(result.jobId, result.transcriptId);
-      const earlyTerminal = bufferedTerminalEventsRef.current.get(result.jobId);
-      if (earlyTerminal) {
-        bufferedTerminalEventsRef.current.delete(result.jobId);
-        finishJob(earlyTerminal);
-      }
-    } catch (err) {
-      activeJobIdRef.current = null;
-      setIsTranscribing(false);
-      setProgress(null);
-      setTranscribeError(formatError(err));
-    }
+    const started = await startFileJob(selectedModelId, params);
+    if (started) onTranscriptionStart?.(started.jobId, started.transcriptId);
   }
 
   async function handleYoutubeImport() {
+    // Without the engine the downloaded audio could be neither found nor used.
+    if (unavailable) return;
     const trimmed = youtubeUrl.trim();
     if (!trimmed || youtubeStatus?.available !== true) return;
-    setIsImportingYt(true);
-    setYtError(null);
-    try {
-      const result = await invoke<{
-        audioPath: string;
-        title: string;
-        durationMs: number | null;
-        sourceUrl: string;
-        thumbnailUrl: string | null;
-      }>("import_youtube", { url: trimmed });
-      // Feed the downloaded audio into the file selection flow
-      const name = result.title
-        ? `${result.title}.wav`
-        : (trimmed.split("/").pop() ?? "youtube-audio.wav");
-      applyFile(result.audioPath, name);
+    // The store selects the downloaded audio, even if this page has closed.
+    if (await importYouTube(trimmed)) {
+      setFileError(null);
       setYoutubeUrl("");
-    } catch (err) {
-      setYtError(formatError(err));
-    } finally {
-      setIsImportingYt(false);
     }
   }
 
   const downloadedModels = useMemo(() => models.filter((m) => m.isDownloaded), [models]);
   const noModels = downloadedModels.length === 0;
-  const youtubeUnavailableMessage = youtubeDependencyMessage(youtubeStatus, youtubeStatusError);
+  // Installing tools would not help where the import is ruled out.
+  const youtubeUnavailableMessage = unavailable
+    ? null
+    : youtubeDependencyMessage(t, os, youtubeStatus, youtubeStatusError);
+  const isImportingYt = youtubeImport?.status === "importing";
+  const ytError = youtubeImport?.status === "error" ? youtubeImport.error : null;
+  const isTranscribing = isFileJobActive(fileJob);
+  const transcribeError = fileJob?.rejectedBusy
+    ? t("transcription_jobs.busy")
+    : (fileJob?.error ?? (fileJob?.status === "cancelled" ? t("transcription.cancelled") : null));
 
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="sticky top-0 bg-background border-b border-border px-6 py-4 pt-10">
-        <h1 className="text-lg font-semibold">Transcribe</h1>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Drop an audio file or click to select
-        </p>
+        <h1 className="text-lg font-semibold">{t("drop_zone.title")}</h1>
+        <p className="text-xs text-muted-foreground mt-0.5">{t("drop_zone.subtitle")}</p>
       </div>
 
       <div className="flex-1 px-6 py-6 flex flex-col gap-6 max-w-2xl">
+        {unavailable && <PlatformNotice id={noticeId} reason={unavailable} />}
+
         {/* Drop area */}
         <div
           role="button"
           tabIndex={0}
+          aria-disabled={unavailable ? true : undefined}
+          aria-describedby={ruledOutBy}
           onClick={handleClick}
           onKeyDown={(e) => e.key === "Enter" && handleClick()}
           onDragEnter={handleDragEnter}
@@ -391,19 +302,25 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
           onDragOver={handleDragOver}
           onDrop={handleDrop}
           className={[
-            "rounded-xl border-2 border-dashed transition-colors cursor-pointer select-none",
+            "rounded-xl border-2 border-dashed transition-colors select-none",
             "flex flex-col items-center justify-center gap-3 py-12 px-6",
-            isDragging
-              ? "border-primary bg-primary/5"
-              : "border-border hover:border-primary/50 hover:bg-accent/30",
+            unavailable
+              ? "border-border cursor-not-allowed opacity-60"
+              : isDragging
+                ? "border-primary bg-primary/5 cursor-pointer"
+                : "border-border hover:border-primary/50 hover:bg-accent/30 cursor-pointer",
           ].join(" ")}
         >
-          {selectedFileName ? (
+          {selectedFile ? (
             <>
               <FileAudio size={36} strokeWidth={1} className="text-primary" />
               <div className="text-center">
-                <p className="text-sm font-medium text-foreground">{selectedFileName}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Click to change file</p>
+                <p className="text-sm font-medium text-foreground">{selectedFile.name}</p>
+                {!unavailable && (
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {t("drop_zone.change_file")}
+                  </p>
+                )}
               </div>
             </>
           ) : (
@@ -411,7 +328,10 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               <Upload size={36} strokeWidth={1} className="text-muted-foreground" />
               <div className="text-center">
                 <p className="text-sm text-muted-foreground">
-                  Drop audio file here or <span className="text-primary font-medium">browse</span>
+                  <Trans
+                    i18nKey="drop_zone.drop_here"
+                    components={{ browse: <span className="text-primary font-medium" /> }}
+                  />
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">MP3, WAV, M4A, FLAC, OGG, OGA</p>
               </div>
@@ -431,7 +351,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         <div className="rounded-lg border border-border p-4 space-y-2">
           <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
             <Youtube size={13} />
-            Import from YouTube
+            {t("youtube.title")}
           </p>
           <div className="flex gap-2">
             <input
@@ -440,22 +360,29 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
               onChange={(e) => setYoutubeUrl(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleYoutubeImport()}
               placeholder="https://youtube.com/watch?v=..."
-              disabled={isImportingYt || youtubeStatus?.available !== true}
+              disabled={!!unavailable || isImportingYt || youtubeStatus?.available !== true}
+              aria-describedby={ruledOutBy}
               className="flex-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
             />
             <button
               type="button"
-              disabled={!youtubeUrl.trim() || isImportingYt || youtubeStatus?.available !== true}
+              disabled={
+                !!unavailable ||
+                !youtubeUrl.trim() ||
+                isImportingYt ||
+                youtubeStatus?.available !== true
+              }
+              aria-describedby={ruledOutBy}
               onClick={handleYoutubeImport}
               className="rounded-md px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-1.5"
             >
               {isImportingYt ? (
                 <>
                   <Loader2 size={11} className="animate-spin" />
-                  Importing…
+                  {t("youtube.importing")}
                 </>
               ) : (
-                "Import"
+                t("youtube.import")
               )}
             </button>
           </div>
@@ -473,7 +400,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         {/* Settings */}
         {!noModels && (
           <div className="rounded-lg border border-border p-4 space-y-1">
-            <p className="text-xs font-medium text-muted-foreground mb-3">Settings</p>
+            <p className="text-xs font-medium text-muted-foreground mb-3">{t("settings.title")}</p>
             <TranscriptionSettings
               params={params}
               onChange={setParams}
@@ -484,13 +411,14 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
           </div>
         )}
 
-        {noModels && (
+        {noModels && !unavailable && (
           <div className="rounded-md bg-accent/50 border border-border px-3 py-2 text-sm text-muted-foreground">
-            No models downloaded.{" "}
-            <a href="/models" className="text-primary underline underline-offset-2">
-              Download a model
-            </a>{" "}
-            to get started.
+            <Trans
+              i18nKey="drop_zone.no_models"
+              components={{
+                models: <Link to="/models" className="text-primary underline underline-offset-2" />,
+              }}
+            />
           </div>
         )}
 
@@ -503,21 +431,35 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         )}
 
         {/* Progress */}
-        {isTranscribing && progress !== null && (
+        {fileJob && isTranscribing && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground flex items-center gap-1.5">
                 <Loader2 size={11} className="animate-spin" />
-                Transcribing…
+                {fileJob.cancelRequested
+                  ? t("transcription_jobs.cancelling")
+                  : t("transcription.in_progress")}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {(Math.min(progress, 1) * 100).toFixed(0)}%
+              <span className="flex items-center gap-3">
+                <span className="text-xs text-muted-foreground">
+                  {(Math.min(fileJob.progress, 1) * 100).toFixed(0)}%
+                </span>
+                {fileJob.jobId && (
+                  <button
+                    type="button"
+                    onClick={() => void cancelFileJob()}
+                    disabled={fileJob.cancelRequested}
+                    className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {t("common.cancel")}
+                  </button>
+                )}
               </span>
             </div>
             <div className="bg-primary/20 rounded-full h-1">
               <div
                 className="bg-primary h-1 rounded-full transition-all"
-                style={{ width: `${Math.min(progress, 1) * 100}%` }}
+                style={{ width: `${Math.min(fileJob.progress, 1) * 100}%` }}
               />
             </div>
           </div>
@@ -526,7 +468,10 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
         {/* Transcribe button */}
         <button
           type="button"
-          disabled={!selectedFile || !selectedModelId || isTranscribing || noModels}
+          disabled={
+            !selectedFile || !selectedModelId || isTranscribing || noModels || !!unavailable
+          }
+          aria-describedby={ruledOutBy}
           onClick={handleTranscribe}
           className={[
             "w-full rounded-lg px-4 py-2.5 text-sm font-medium transition-colors",
@@ -534,7 +479,7 @@ export function DropZone({ onTranscriptionStart }: DropZoneProps) {
             "hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed",
           ].join(" ")}
         >
-          {isTranscribing ? "Transcribing…" : "Transcribe"}
+          {t(isTranscribing ? "transcription.in_progress" : "transcript.transcribe")}
         </button>
       </div>
     </div>

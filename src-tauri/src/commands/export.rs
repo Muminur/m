@@ -1,6 +1,8 @@
+use crate::audio::decode;
 use crate::database::{segments, transcripts, Database};
 use crate::error::{AppError, ExportErrorCode};
 use crate::export;
+use std::path::Path;
 use std::sync::Arc;
 use tauri::{command, State};
 
@@ -23,21 +25,7 @@ pub async fn export_to_file(
     db: State<'_, Arc<Database>>,
 ) -> Result<(), AppError> {
     if format == "whisper" {
-        let conn = db.get()?;
-        let transcript = transcripts::get_by_id(&conn, &transcript_id)?.ok_or_else(|| {
-            AppError::ExportError {
-                code: ExportErrorCode::FormatError,
-                message: format!("Transcript '{}' not found", transcript_id),
-            }
-        })?;
-        let segs = segments::get_by_transcript(&conn, &transcript_id)?;
-        let audio_path = transcript.audio_path.as_deref().map(std::path::Path::new);
-        return export::whisper_archive::export_archive(
-            std::path::Path::new(&file_path),
-            &transcript,
-            &segs,
-            audio_path,
-        );
+        return export_whisper_archive(&db, &transcript_id, Path::new(&file_path));
     }
 
     // Binary formats: write raw bytes
@@ -71,6 +59,28 @@ pub async fn export_to_file(
         code: ExportErrorCode::IoError,
         message: format!("Failed to write file: {}", e),
     })
+}
+
+/// Write a transcript and its audio into one archive. The webview chose the
+/// stored audio path, so the file goes in only if it is audio.
+fn export_whisper_archive(
+    db: &Database,
+    transcript_id: &str,
+    file_path: &Path,
+) -> Result<(), AppError> {
+    let conn = db.get()?;
+    let transcript =
+        transcripts::get_by_id(&conn, transcript_id)?.ok_or_else(|| AppError::ExportError {
+            code: ExportErrorCode::FormatError,
+            message: format!("Transcript '{}' not found", transcript_id),
+        })?;
+    let segs = segments::get_by_transcript(&conn, transcript_id)?;
+    let audio_path = transcript
+        .audio_path
+        .as_deref()
+        .map(Path::new)
+        .filter(|path| decode::ensure_supported_audio_file(path).is_ok());
+    export::whisper_archive::export_archive(file_path, &transcript, &segs, audio_path)
 }
 
 fn export_transcript_inner(
@@ -202,4 +212,55 @@ pub async fn copy_transcript_text(
         .collect::<Vec<_>>()
         .join("\n");
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::migrations;
+
+    /// The names of the files in an archive of a transcript whose stored audio
+    /// path is `audio`.
+    fn archived_files(audio: &Path) -> Vec<String> {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        migrations::run(&mut conn).unwrap();
+        let id = transcripts::insert(
+            &conn,
+            &transcripts::NewTranscript {
+                title: "Talk".into(),
+                duration_ms: None,
+                language: None,
+                model_id: None,
+                source_type: None,
+                source_url: None,
+                audio_path: audio.to_str().map(str::to_string),
+            },
+        )
+        .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let archive = folder.path().join("talk.whisper");
+
+        export_whisper_archive(&Database::new(conn), &id, &archive).unwrap();
+
+        let zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
+        zip.file_names().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn archive_contains_the_audio_file_only_if_it_is_audio() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["talk.wav", "id_rsa"] {
+            std::fs::write(folder.path().join(name), b"content").unwrap();
+        }
+
+        let files = archived_files(&folder.path().join("talk.wav"));
+        assert!(files.contains(&"audio/talk.wav".to_string()), "{files:?}");
+
+        let files = archived_files(&folder.path().join("id_rsa"));
+        assert!(files.contains(&"transcript.json".to_string()), "{files:?}");
+        assert!(
+            !files.iter().any(|name| name.starts_with("audio/")),
+            "{files:?}"
+        );
+    }
 }

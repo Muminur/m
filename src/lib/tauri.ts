@@ -15,7 +15,7 @@ export function isTauri(): boolean {
  */
 export async function safeInvoke<T>(
   cmd: string,
-  args?: Record<string, unknown>,
+  args?: Record<string, unknown>
 ): Promise<T | undefined> {
   if (!isTauri()) return undefined;
   return tauriInvoke<T>(cmd, args);
@@ -24,10 +24,7 @@ export async function safeInvoke<T>(
 /**
  * Listen for a Tauri event. Returns a no-op unlistener if not in Tauri.
  */
-export function safeListen<T>(
-  event: string,
-  handler: EventCallback<T>,
-): Promise<UnlistenFn> {
+export function safeListen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {
   if (!isTauri()) return Promise.resolve(() => {});
   return tauriListen<T>(event, handler);
 }

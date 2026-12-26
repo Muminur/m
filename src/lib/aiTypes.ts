@@ -63,17 +63,59 @@ export interface AiStreamChunk {
 // Provider model lists (hardcoded to match backend)
 export const AI_PROVIDER_MODELS: Record<string, ModelInfo[]> = {
   openai: [
-    { id: "gpt-4o", name: "GPT-4o", contextWindow: 128000, costPer1kInput: 0.005, costPer1kOutput: 0.015 },
-    { id: "gpt-4o-mini", name: "GPT-4o Mini", contextWindow: 128000, costPer1kInput: 0.00015, costPer1kOutput: 0.0006 },
+    {
+      id: "gpt-4o",
+      name: "GPT-4o",
+      contextWindow: 128000,
+      costPer1kInput: 0.005,
+      costPer1kOutput: 0.015,
+    },
+    {
+      id: "gpt-4o-mini",
+      name: "GPT-4o Mini",
+      contextWindow: 128000,
+      costPer1kInput: 0.00015,
+      costPer1kOutput: 0.0006,
+    },
   ],
   anthropic: [
-    { id: "claude-opus-4-6", name: "Claude Opus 4.6", contextWindow: 200000, costPer1kInput: 0.015, costPer1kOutput: 0.075 },
-    { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", contextWindow: 200000, costPer1kInput: 0.003, costPer1kOutput: 0.015 },
-    { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", contextWindow: 200000, costPer1kInput: 0.001, costPer1kOutput: 0.005 },
+    {
+      id: "claude-opus-4-6",
+      name: "Claude Opus 4.6",
+      contextWindow: 200000,
+      costPer1kInput: 0.015,
+      costPer1kOutput: 0.075,
+    },
+    {
+      id: "claude-sonnet-4-6",
+      name: "Claude Sonnet 4.6",
+      contextWindow: 200000,
+      costPer1kInput: 0.003,
+      costPer1kOutput: 0.015,
+    },
+    {
+      id: "claude-haiku-4-5",
+      name: "Claude Haiku 4.5",
+      contextWindow: 200000,
+      costPer1kInput: 0.001,
+      costPer1kOutput: 0.005,
+    },
   ],
   groq: [
-    { id: "llama3-70b-8192", name: "LLaMA 3 70B", contextWindow: 8192, costPer1kInput: 0.00059, costPer1kOutput: 0.00079 },
-    { id: "mixtral-8x7b-32768", name: "Mixtral 8x7B", contextWindow: 32768, costPer1kInput: 0.00024, costPer1kOutput: 0.00024 },
+    {
+      id: "llama3-70b-8192",
+      name: "LLaMA 3 70B",
+      contextWindow: 8192,
+      costPer1kInput: 0.00059,
+      costPer1kOutput: 0.00079,
+    },
+    {
+      id: "mixtral-8x7b-32768",
+      name: "Mixtral 8x7B",
+      contextWindow: 32768,
+      costPer1kInput: 0.00024,
+      costPer1kOutput: 0.00024,
+    },
   ],
   ollama: [],
 };

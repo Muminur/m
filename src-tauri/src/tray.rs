@@ -33,7 +33,19 @@ pub struct TrayMenuItems {
 pub struct TrayHandle {
     pub tray_id: tauri::tray::TrayIconId,
     pub items: TrayMenuItems,
+    /// State the tray should show; the main thread applies the latest one.
+    pub desired: Mutex<TrayState>,
+    /// State the tray shows.
     pub current: Mutex<TrayState>,
+}
+
+/// Without the speech engine a stopped recording is only saved.
+fn stop_label(has_speech_engine: bool) -> &'static str {
+    if has_speech_engine {
+        "Stop and Transcribe"
+    } else {
+        "Stop Recording"
+    }
 }
 
 /// Build the tray, register the click handler, and store the handle in app state.
@@ -46,7 +58,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
     let stop = MenuItem::with_id(
         handle,
         "tray.stop",
-        "Stop and Transcribe",
+        stop_label(crate::transcription::engine::is_built_in()),
         false,
         None::<&str>,
     )?;
@@ -59,7 +71,11 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let show = MenuItem::with_id(handle, "tray.show", "Show WhisperDesk", true, None::<&str>)?;
-    let quit = MenuItem::with_id(handle, "tray.quit", "Quit WhisperDesk", true, Some("Cmd+Q"))?;
+    // Only macOS has this shortcut. Elsewhere Tauri does not connect the keys of
+    // a tray menu to anything, and Windows would show it as "Windows+Q", which
+    // opens the system's search.
+    let quit_keys = cfg!(target_os = "macos").then_some("Cmd+Q");
+    let quit = MenuItem::with_id(handle, "tray.quit", "Quit WhisperDesk", true, quit_keys)?;
 
     let menu = Menu::with_items(
         handle,
@@ -84,6 +100,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
             resume,
             stop,
         },
+        desired: Mutex::new(TrayState::Idle),
         current: Mutex::new(TrayState::Idle),
     });
 
@@ -112,6 +129,9 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
             return;
         }
         "tray.quit" => {
+            // Saved here as well as on the exit events, because `exit` ends
+            // the process without them when the event loop cannot be reached.
+            crate::audio::recording::finalize_before_exit(app);
             app.exit(0);
             return;
         }
@@ -175,12 +195,7 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
                         }
                     }
                     Err(e) => {
-                        let stale_stop = matches!(
-                            &e,
-                            crate::error::AppError::AudioError { message, .. }
-                                if message == "Not recording"
-                        );
-                        if stale_stop {
+                        if crate::audio::recording::is_stale_stop(&e) {
                             tracing::debug!(
                                 error = ?e,
                                 "ignored stale tray stop after recording became idle"
@@ -209,12 +224,31 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// Swap the icon and toggle menu item enabled flags based on the new state.
+/// Show the new state in the tray.
+///
+/// Never waits for the main thread, where tray and menu changes are made: that
+/// thread may itself be waiting for a recording to be saved during exit.
 pub fn update_tray_state(app: &AppHandle, state: TrayState) {
     let Some(handle) = app.try_state::<TrayHandle>() else {
         tracing::warn!("update_tray_state called before setup_tray");
         return;
     };
+    *handle.desired.lock().expect("tray state mutex poisoned") = state;
+
+    let target = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || apply_tray_state(&target)) {
+        tracing::error!(error = ?e, "failed to schedule tray update");
+    }
+}
+
+/// Swap the icon and toggle menu item enabled flags. Main thread only.
+fn apply_tray_state(app: &AppHandle) {
+    let Some(handle) = app.try_state::<TrayHandle>() else {
+        return;
+    };
+    // Read here rather than captured by the caller, so that an update that was
+    // queued earlier cannot overwrite a newer state.
+    let state = *handle.desired.lock().expect("tray state mutex poisoned");
 
     let mut current = handle.current.lock().expect("tray state mutex poisoned");
     if *current == state {
@@ -266,5 +300,11 @@ mod tests {
         assert_ne!(TrayState::Idle, TrayState::Recording);
         assert_ne!(TrayState::Recording, TrayState::Paused);
         assert_ne!(TrayState::Paused, TrayState::Idle);
+    }
+
+    #[test]
+    fn stop_item_offers_transcription_only_with_a_speech_engine() {
+        assert_eq!(stop_label(true), "Stop and Transcribe");
+        assert_eq!(stop_label(false), "Stop Recording");
     }
 }

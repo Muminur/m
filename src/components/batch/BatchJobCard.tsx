@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Play, Pause, RotateCcw, X, Download, Loader2 } from "lucide-react";
 import { useBatchStore } from "@/stores/batchStore";
 import type { BatchJob } from "@/lib/batchTypes";
+import { formatDuration } from "@/lib/formatDuration";
 import { StatusBadge } from "./StatusBadge";
 import { ItemProgressBar } from "./ItemProgressBar";
 
@@ -62,11 +63,9 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
           <span className="text-xs text-muted-foreground truncate">
             {t("batch.file_count", { count: job.items.length })}
           </span>
-          {eta && (
+          {eta !== null && (
             <span className="text-xs text-muted-foreground">
-              {eta < 60
-                ? t("batch.eta_seconds", { seconds: eta })
-                : t("batch.eta_minutes", { minutes: Math.round(eta / 60) })}
+              {t("batch.eta_remaining", { duration: formatDuration(eta * 1000, t) })}
             </span>
           )}
         </div>
@@ -78,7 +77,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-start-btn"
               onClick={() => startJob(job.id)}
               title={t("batch.start_job")}
-              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600"
+              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600 dark:text-blue-400"
             >
               <Play size={14} />
             </button>
@@ -89,7 +88,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-pause-btn"
               onClick={() => pauseJob(job.id)}
               title={t("batch.pause_job")}
-              className="p-1.5 rounded-md hover:bg-accent transition-colors text-yellow-600"
+              className="p-1.5 rounded-md hover:bg-accent transition-colors text-amber-700 dark:text-yellow-600"
             >
               <Pause size={14} />
             </button>
@@ -100,7 +99,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-start-btn"
               onClick={() => resumeJob(job.id)}
               title={t("batch.resume_job")}
-              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600"
+              className="p-1.5 rounded-md hover:bg-accent transition-colors text-blue-600 dark:text-blue-400"
             >
               <RotateCcw size={14} />
             </button>
@@ -122,7 +121,7 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
               data-testid="batch-export-btn"
               onClick={handleExport}
               title={t("batch.export_results")}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-green-600 text-white text-xs hover:bg-green-700 transition-colors"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-green-700 text-white text-xs hover:bg-green-800 transition-colors"
             >
               <Download size={12} />
               {t("batch.export")}
@@ -151,7 +150,10 @@ export function BatchJobCard({ job }: { job: BatchJob }) {
             className="flex items-center gap-2 text-xs"
           >
             {item.status === "Running" && (
-              <Loader2 size={11} className="animate-spin text-blue-500 flex-shrink-0" />
+              <Loader2
+                size={11}
+                className="animate-spin text-blue-600 dark:text-blue-500 flex-shrink-0"
+              />
             )}
             {item.status !== "Running" && (
               <span

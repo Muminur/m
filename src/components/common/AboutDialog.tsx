@@ -44,7 +44,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
         <button
           onClick={onClose}
           className="absolute top-3 right-3 text-muted-foreground hover:text-foreground transition-colors"
-          aria-label={t("common.cancel", "Close")}
+          aria-label={t("common.close", "Close")}
         >
           <X size={16} />
         </button>
@@ -54,7 +54,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
 
           {appVersion && <p className="text-sm text-muted-foreground">v{appVersion}</p>}
 
-          <p className="text-xs text-muted-foreground">Local-first transcription — all on device</p>
+          <p className="text-xs text-muted-foreground">{t("about.tagline")}</p>
 
           <div className="h-px w-full bg-border my-1" />
 
@@ -74,7 +74,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
           <div className="h-px w-full bg-border my-1" />
 
           <div className="text-xs text-muted-foreground space-y-1">
-            <p className="font-medium">Acknowledgments</p>
+            <p className="font-medium">{t("about.acknowledgments")}</p>
             <p>whisper.cpp, React, Tauri</p>
           </div>
         </div>

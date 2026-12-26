@@ -3,8 +3,11 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import { DEFAULT_PARAMS } from "@/components/transcription/transcriptionParams";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { osName, usePlatformStore } from "@/stores/platformStore";
 import type { AppSettings, WhisperModel } from "./types";
 import { formatError } from "./formatError";
+import { isTranscriptionBusyError, transcriptionErrorToastId } from "./transcriptionErrors";
+import { busyRetryDelayMs, hasWaitingTranscriptions } from "./autoTranscribe";
 import i18n from "@/i18n";
 
 interface WatchFileDetectedEvent {
@@ -45,11 +48,12 @@ interface TranscriptionErrorEvent {
 
 interface QueuedFile extends WatchFileDetectedEvent {
   key: string;
+  /** The user has been told that another model stands in for this file. */
+  fallbackReported?: boolean;
 }
 
 interface ActiveWatchJob {
   jobId: string;
-  transcriptId: string;
   file: QueuedFile;
 }
 
@@ -59,7 +63,6 @@ type EarlyTerminal =
   | { kind: "cancelled"; payload: TranscriptionErrorEvent };
 
 const SUPPORTED_EXTENSIONS = new Set(["mp3", "wav", "flac", "ogg", "oga", "m4a"]);
-const BUSY_RETRY_MS = 1_000;
 
 let consumers = 0;
 let setupPromise: Promise<void> | null = null;
@@ -69,7 +72,11 @@ let queuedPaths = new Set<string>();
 let activeJob: ActiveWatchJob | null = null;
 let processing = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+/** Busy starts in a row, for the backoff. */
+let busyAttempts = 0;
 let earlyTerminals = new Map<string, EarlyTerminal>();
+/** Whether the user has been told that watched files cannot be transcribed. */
+let noEngineReported = false;
 
 /**
  * Mount the watch-folder event bridge. Multiple callers share one set of
@@ -135,9 +142,10 @@ function teardown() {
   earlyTerminals = new Map<string, EarlyTerminal>();
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
+  busyAttempts = 0;
 }
 
-function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
+async function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
   const payload = normalizeDetectedEvent(event.payload);
   if (!payload) {
     console.error("[watchFolder] ignored malformed detection event:", event.payload);
@@ -148,6 +156,15 @@ function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
     return;
   }
 
+  // A file can be detected before it is known what this build can do.
+  await usePlatformStore.getState().load();
+  const { transcription, os } = usePlatformStore.getState();
+  if (!transcription) {
+    reportNoEngine(payload, osName(os));
+    return;
+  }
+  if (consumers === 0) return;
+
   const key = normalizePath(payload.filePath);
   if (queuedPaths.has(key)) return;
 
@@ -157,8 +174,30 @@ function enqueueFile(event: { payload: RawWatchFileDetectedEvent }) {
   void processNext();
 }
 
+/** Without a speech engine nothing is queued; say so once, not per file. */
+function reportNoEngine(file: WatchFileDetectedEvent, os: string) {
+  if (noEngineReported) return;
+  noEngineReported = true;
+  toast.info(i18n.t("platform.watch_file_skipped", { file: displayName(file), os }), {
+    duration: 10_000,
+  });
+}
+
+/** Try the next file again later; a job ending brings it forward. */
+function retryLater() {
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void processNext();
+  }, busyRetryDelayMs(busyAttempts++));
+}
+
 async function processNext(): Promise<void> {
   if (consumers === 0 || processing || activeJob || retryTimer || queue.length === 0) return;
+  // Recordings waiting for the slot go first.
+  if (hasWaitingTranscriptions()) {
+    retryLater();
+    return;
+  }
 
   const file = queue[0];
   processing = true;
@@ -190,7 +229,9 @@ async function processNext(): Promise<void> {
       throw new Error(i18n.t("watch_folders.no_model_downloaded"));
     }
 
-    if (folder.modelId && folder.modelId !== model.id) {
+    // Once per file: a busy slot brings this file back here on every retry.
+    if (folder.modelId && folder.modelId !== model.id && !file.fallbackReported) {
+      file.fallbackReported = true;
       toast.info(
         i18n.t("watch_folders.model_fallback", {
           configuredModel: folder.modelId,
@@ -205,6 +246,11 @@ async function processNext(): Promise<void> {
     }
 
     const language = normalizeLanguage(folder.language);
+    // A recording may have stopped while the settings and models were read.
+    if (hasWaitingTranscriptions()) {
+      retryLater();
+      return;
+    }
     const result = await invoke<StartTranscriptionResult>("transcribe_file", {
       audioPath: file.filePath,
       modelId: model.id,
@@ -212,10 +258,10 @@ async function processNext(): Promise<void> {
       existingTranscriptId: null,
     });
 
+    busyAttempts = 0;
     queue.shift();
     activeJob = {
       jobId: result.jobId,
-      transcriptId: result.transcriptId,
       file,
     };
     toast.info(
@@ -237,11 +283,8 @@ async function processNext(): Promise<void> {
     }
   } catch (error) {
     const message = formatError(error);
-    if (message.toLowerCase().includes("transcription job is already running")) {
-      retryTimer = setTimeout(() => {
-        retryTimer = null;
-        void processNext();
-      }, BUSY_RETRY_MS);
+    if (isTranscriptionBusyError(error)) {
+      retryLater();
       return;
     }
 
@@ -271,6 +314,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
     if (processing) earlyTerminals.set(jobId, terminal);
     if (retryTimer) {
       clearTimeout(retryTimer);
+      busyAttempts = 0;
       retryTimer = setTimeout(() => {
         retryTimer = null;
         void processNext();
@@ -283,6 +327,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
   activeJob = null;
   queuedPaths.delete(finished.file.key);
 
+  // A failed or cancelled job leaves no transcript to link the event to.
   if (terminal.kind === "complete") {
     void updateWatchEvent(finished.file.eventId, "transcribed", terminal.payload.transcriptId);
     toast.success(
@@ -297,7 +342,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
     void updateWatchEvent(
       finished.file.eventId,
       "failed",
-      finished.transcriptId,
+      undefined,
       i18n.t("watch_folders.transcription_cancelled")
     );
     toast.info(
@@ -309,12 +354,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
       }
     );
   } else {
-    void updateWatchEvent(
-      finished.file.eventId,
-      "failed",
-      finished.transcriptId,
-      terminal.payload.error
-    );
+    void updateWatchEvent(finished.file.eventId, "failed", undefined, terminal.payload.error);
     toast.error(
       i18n.t("watch_folders.transcription_failed", {
         file: displayName(finished.file),
@@ -322,6 +362,7 @@ function finishActiveJob(terminal: EarlyTerminal) {
       }),
       {
         duration: 10_000,
+        id: transcriptionErrorToastId(jobId),
       }
     );
   }

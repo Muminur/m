@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "@/lib/formatError";
 import { NLLB_MODEL_ID } from "@/constants/translationLanguages";
 import { useTranslationModelStore } from "@/stores/translationModelStore";
+import i18n from "@/i18n";
 
 interface TranslationRow {
   id: string;
@@ -38,41 +39,33 @@ export const useTranslationStore = create<TranslationState>((set) => ({
   error: null,
   translate: async (transcriptId, targetLang) => {
     const request = ++requestVersion;
-    const translationModels = useTranslationModelStore.getState();
+    // A newer request owns the view; nothing from an older one may reach it.
+    const settle = (state: Partial<TranslationState>) => {
+      if (request === requestVersion) set({ isTranslating: false, ...state });
+    };
     set({ translations: {}, isTranslating: true, error: null });
     try {
-      await translationModels.loadModels();
-      let modelState = useTranslationModelStore.getState();
-      const available = modelState.models.some(
-        (model) => model.id === NLLB_MODEL_ID && model.isDownloaded
-      );
-      if (!available) {
-        const progress = modelState.downloadProgress[NLLB_MODEL_ID];
-        if (progress) {
-          set({
-            error: "Translation model download is already in progress. Open Settings → Translation to track it.",
-            isTranslating: false,
-          });
-          return;
-        }
-        set({
-          error:
-            "Translation model isn't downloaded. Downloading it now. Open Settings → Translation for progress.",
-          isTranslating: false,
-        });
-        await translationModels.downloadModel(NLLB_MODEL_ID);
-        await translationModels.loadModels();
-        modelState = useTranslationModelStore.getState();
-        const downloadedAfterAttempt = modelState.models.some(
-          (model) => model.id === NLLB_MODEL_ID && model.isDownloaded
-        );
-        if (!downloadedAfterAttempt) {
-          set({
+      await useTranslationModelStore.getState().loadModels();
+      if (request !== requestVersion) return;
+
+      const { models, downloadProgress, downloadModel, error } =
+        useTranslationModelStore.getState();
+      const model = models.find((candidate) => candidate.id === NLLB_MODEL_ID);
+      if (!model?.isDownloaded) {
+        // Only a list that was read can say the model is missing: downloading
+        // over an installed one on a guess could lose it.
+        if (error || !model) {
+          settle({ error: error ?? i18n.t("translation_model.unavailable") });
+        } else if (downloadProgress[NLLB_MODEL_ID]) {
+          settle({ error: i18n.t("translation_model.in_progress") });
+        } else {
+          await downloadModel(NLLB_MODEL_ID);
+          // The command only starts the download, so there is nothing to
+          // translate with yet.
+          settle({
             error:
-              "Translation model download didn't finish yet. Open Settings → Translation to check progress and try again.",
-            isTranslating: false,
+              useTranslationModelStore.getState().error ?? i18n.t("translation_model.downloading"),
           });
-          return;
         }
         return;
       }
@@ -81,13 +74,9 @@ export const useTranslationStore = create<TranslationState>((set) => ({
         transcriptId,
         targetLang,
       });
-      if (request === requestVersion) {
-        set({ translations: toMap(rows), isTranslating: false });
-      }
+      settle({ translations: toMap(rows) });
     } catch (err) {
-      if (request === requestVersion) {
-        set({ error: formatError(err), isTranslating: false });
-      }
+      settle({ error: formatError(err) });
     }
   },
   loadCached: async (transcriptId, targetLang) => {

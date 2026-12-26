@@ -33,6 +33,7 @@ export function DeepLTab({
   clearStatus,
   setSaving,
   setTesting,
+  secretsRuledOutBy,
 }: TabSharedProps) {
   const { t } = useTranslation();
   const [deeplApiKey, setDeeplApiKey] = useState("");
@@ -83,18 +84,23 @@ export function DeepLTab({
     <>
       <div className="space-y-1.5">
         <label className="text-sm font-medium">{t("integrations.step_api_key")}</label>
-        <p className="text-xs text-muted-foreground">{t("integrations.keychain_hint")}</p>
+        {!secretsRuledOutBy && (
+          <p className="text-xs text-muted-foreground">{t("integrations.keychain_hint")}</p>
+        )}
         <div className="flex gap-2">
           <input
             type="password"
             value={deeplApiKey}
             onChange={(e) => setDeeplApiKey(e.target.value)}
             placeholder={t("integrations.deepl_key_placeholder")}
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+            disabled={!!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
+            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
           />
           <button
             onClick={handleSaveDeeplKey}
-            disabled={!deeplApiKey.trim() || isLoading}
+            disabled={!deeplApiKey.trim() || isLoading || !!secretsRuledOutBy}
+            aria-describedby={secretsRuledOutBy}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("integrations.save_key")}
@@ -106,11 +112,13 @@ export function DeepLTab({
         <select
           value={deeplLang}
           onChange={(e) => setDeeplLang(e.target.value)}
-          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+          disabled={!!secretsRuledOutBy}
+          aria-describedby={secretsRuledOutBy}
+          className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
         >
           {DEEPL_LANGUAGES.map((lang) => (
             <option key={lang.value} value={lang.value}>
-              {lang.label} ({lang.value})
+              {t(lang.nameKey)} ({lang.value})
             </option>
           ))}
         </select>
@@ -119,7 +127,8 @@ export function DeepLTab({
         <label className="text-sm font-medium">{t("integrations.step_test_translation")}</label>
         <button
           onClick={handleTestDeepl}
-          disabled={isLoading}
+          disabled={isLoading || !!secretsRuledOutBy}
+          aria-describedby={secretsRuledOutBy}
           className="flex w-full items-center justify-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
           {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
