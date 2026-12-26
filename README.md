@@ -396,19 +396,27 @@ src/                    # React frontend
   components/
     ai/                 # AiPanel, ProviderSelector (not shown in the app yet)
     batch/              # BatchDashboard, BatchJobCard
-    captions/           # CaptionOverlay, CaptionControls, SpotlightBar (not shown in the app yet)
-    common/             # Layout, Sidebar, AboutDialog, ConfirmDialog, ErrorBoundary, ErrorScreen, PlatformNotice
-    editor/             # Waveform, TranscriptView, SegmentEditor, FindReplace, DualSubtitles, VideoPlayer, SpeakerLabels
+    captions/           # CaptionOverlay, CaptionControls, SpotlightBar
+                          (not shown in the app yet)
+    common/             # Layout, Sidebar, AboutDialog, ConfirmDialog, ErrorBoundary,
+                          ErrorScreen, PlatformNotice
+    editor/             # Waveform, TranscriptView, SegmentEditor, FindReplace,
+                          DualSubtitles, VideoPlayer, SpeakerLabels
     export/             # ExportDialog (not shown in the app yet)
     integrations/       # IntegrationWizard and its tabs
-    library/            # LibraryList, TranscriptDetail, SearchBar, LibraryFilters, FolderTree
-    recording/          # RecordingPanel, DeviceSelector, FloatingRecorder, SpeakerCountHint, CloudTranscription
-    settings/           # Default model, acceleration, API keys, translation, language, network, watch folders, updates
+    library/            # LibraryList, TranscriptDetail, SearchBar,
+                          LibraryFilters, FolderTree
+    recording/          # RecordingPanel, DeviceSelector, FloatingRecorder,
+                          SpeakerCountHint, CloudTranscription
+    settings/           # Default model, acceleration, API keys, translation, language,
+                          network, watch folders, updates
     transcription/      # DropZone, ModelManager, PerformanceBar, TranscriptionSettings
   constants/            # Language lists
-  hooks/                # usePlayer (wavesurfer.js audio player), useUnavailableReason (platform notices)
+  hooks/                # usePlayer (wavesurfer.js audio player),
+                          useUnavailableReason (platform notices)
   i18n/                 # Localization (en.json, nl.json, de.json)
-  lib/                  # Shared types, auto-transcribe/translate, and the tray, recording, library, watch-folder and job bridges
+  lib/                  # Shared types, auto-transcribe/translate, and the tray, recording,
+                          library, watch-folder and job bridges
   pages/                # AiPage, BatchPage, CaptionsPage, IntegrationsPage, SettingsPage
   stores/               # Zustand stores, including translation and translation-model state
   styles/               # Global CSS (Tailwind)
@@ -416,25 +424,34 @@ src/                    # React frontend
 
 src-tauri/              # Rust backend
   src/
-    audio/              # Decode, resample, mic recording, system audio, combined capture, recovery
+    audio/              # Decode, resample, mic recording, system audio,
+                          combined capture, recovery
     batch/              # Batch processing queue and export
-    ai/                 # LLM abstraction: AiProvider trait, ProviderRegistry, OpenAI/Anthropic/Groq/Ollama providers, actions, templates, cost estimation
-    cloud_transcription/ # Cloud transcription: OpenAI Whisper, Deepgram, Groq Whisper, ElevenLabs
+    ai/                 # LLM abstraction: AiProvider trait, ProviderRegistry,
+                          OpenAI/Anthropic/Groq/Ollama providers, actions,
+                          templates, cost estimation
+    cloud_transcription/ # Cloud transcription: OpenAI Whisper, Deepgram,
+                           Groq Whisper, ElevenLabs
     commands/           # Tauri command handlers
     database/           # SQLite + migrations, search, smart_folders, recordings, undo
-    dictation/          # Dictation pipeline: accessibility, postprocessing, AI correction, history
+    dictation/          # Dictation pipeline: accessibility, postprocessing,
+                          AI correction, history
     diarization/        # Speaker diarization: tinydiarize, ElevenLabs, Deepgram providers
     export/             # Export serializers (formats listed below)
-    import/             # YouTube import via yt-dlp, yt-dlp detection, imported-audio storage
+    import/             # YouTube import via yt-dlp, yt-dlp detection,
+                          imported-audio storage
     integrations/       # Notion, Obsidian, webhooks, DeepL
     models/             # Model manager (download, verify, manage)
     shortcuts/          # Global shortcut manager and deep-link intents
-    transcription/      # WhisperEngine + pipeline + streaming + VAD + translation + filler word removal + hybrid cloud refinement
-    translation/        # Offline NLLB engine, language mapping, model paths, and engine lifecycle
+    transcription/      # WhisperEngine + pipeline + streaming + VAD + translation +
+                          filler word removal + hybrid cloud refinement
+    translation/        # Offline NLLB engine, language mapping, model paths,
+                          and engine lifecycle
     watch/              # Watch folder manager + audio file handler
     network/            # NetworkGuard module (HTTP policy enforcement)
     settings.rs         # AppSettings with AccelerationBackend and NetworkPolicy
-    tray.rs             # Menu bar / system tray (state-aware icon, menu actions handled in Rust to bypass webview suspension)
+    tray.rs             # Menu bar / system tray (state-aware icon, menu actions handled
+                          in Rust to bypass webview suspension)
     error.rs            # Typed error enum (14 error categories with codes)
     keychain.rs         # macOS Keychain integration for API key storage
     logging.rs          # Tracing/logging infrastructure with daily log files
@@ -449,7 +466,8 @@ docs/
 e2e/                    # Playwright specs and a stand-in for the Tauri backend
 
 scripts/
-  install.sh            # One-liner macOS installer (downloads latest DMG from GitHub Releases)
+  install.sh            # One-liner macOS installer (downloads latest DMG
+                          from GitHub Releases)
   reinstall.sh          # Rebuild from source and reinstall to /Applications
   clean-build-verify.sh # Clean rebuild with lint, type check, tests and app build
   generate-updater-keys.sh # Updater signing key pair
